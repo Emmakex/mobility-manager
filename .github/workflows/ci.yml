@@ -21,7 +21,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: node --test test/private-db-port.test.mjs
-      - run: bash -n scripts/ovh-preflight.sh && bash -n scripts/cloud-shell-smoke.sh && bash -n scripts/issuer-lab.sh && bash -n scripts/google-wif-provision.sh && bash -n scripts/install-private-runtime.sh && bash -n scripts/check-private-recovery.sh && bash -n scripts/enable-private-boot.sh && bash -n scripts/rotate-private-tls.sh && bash -n scripts/renew-private-tls-if-due.sh && bash -n scripts/install-tls-timer.sh && bash -n scripts/backup-private-identity.sh
+      - run: bash -n scripts/ovh-preflight.sh && bash -n scripts/cloud-shell-smoke.sh && bash -n scripts/issuer-lab.sh && bash -n scripts/google-wif-provision.sh && bash -n scripts/install-private-runtime.sh && bash -n scripts/check-private-recovery.sh && bash -n scripts/enable-private-boot.sh && bash -n scripts/rotate-private-tls.sh && bash -n scripts/renew-private-tls-if-due.sh && bash -n scripts/install-tls-timer.sh && bash -n scripts/backup-private-identity.sh && bash -n scripts/restore-issuer-lab.sh && bash -n scripts/verify-existing-identity-backup.sh
   issuer-lab:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -59,7 +59,7 @@ jobs:
           grep -Fx MOBILITY_TLS_NOT_DUE /tmp/mobility-renew-noop.log
           test "$before" = "$(sha256sum "$HOME/.mobility-identity-staging/tls.crt")"
           echo MOBILITY_TLS_NOT_DUE_UNCHANGED
-      - name: Encrypt identity backup and restore isolated database
+      - name: Encrypt backup and restore isolated database and issuer
         run: bash scripts/backup-private-identity.sh lab
       - name: Recreate containers and verify persistent identity
         run: |

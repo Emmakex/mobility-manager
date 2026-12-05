@@ -127,6 +127,9 @@ PY
 echo MOBILITY_ISOLATED_POSTGRES_RESTORE_OK
 docker rm -f -v "$LAB" >/dev/null
 LAB=""
+if [[ "$MODE" == lab ]]; then
+  bash "$ROOT/scripts/restore-issuer-lab.sh" "$WORK/restore"
+fi
 mv "$OUT/candidate.tar.gpg" "$OUT/identity.tar.gpg"
 (cd "$OUT" && sha256sum identity.tar.gpg > SHA256SUMS && sha256sum -c SHA256SUMS)
 chmod 600 "$OUT/identity.tar.gpg" "$OUT/SHA256SUMS"

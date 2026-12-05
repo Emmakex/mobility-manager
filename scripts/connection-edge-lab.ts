@@ -11,10 +11,12 @@ const lab=process.env.MOBILITY_CONNECTION_LAB_DIR;
 const cert=readFileSync(join(lab,'tls.crt'));
 const key=readFileSync(join(lab,'tls.key'));
 const issuer='https://localhost:18443';
+const persistent=process.env.MOBILITY_CONNECTION_PERSISTENT_LAB==="1";
+const upstreamCa=persistent?readFileSync(join(process.env.HOME!,".mobility-identity-staging","tls.crt")):cert;
 const base='/realms/mobility-connection';
 const authorization=base+'/protocol/openid-connect/auth';
 const discovery=base+'/.well-known/openid-configuration';
-const allowed=new Map([[authorization,'GET'],[discovery,'GET'],[base+'/login-actions/authenticate','POST'],[base+'/protocol/openid-connect/token','POST'],[base+'/protocol/openid-connect/token/introspect','POST']]);
+const allowed=new Map([[authorization,'GET'],[discovery,'GET'],[base+'/login-actions/authenticate','POST'],[base+'/protocol/openid-connect/token','POST'],[base+'/protocol/openid-connect/token/introspect','POST'],[base+'/protocol/openid-connect/revoke','POST'],[base+'/protocol/openid-connect/certs','GET']]);
 function clean(headers:IncomingHttpHeaders){
   const out={...headers};
   const hop=String(out.connection??'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
@@ -44,7 +46,7 @@ const server=createServer({key,cert,requestTimeout:15000},(req,res)=>{
     headers.host='localhost:18443';
     if(body.length||req.method==='POST')headers['content-length']=String(body.length);
     else delete headers['content-length'];
-    const upstream=request({hostname:'127.0.0.1',port:18445,servername:'localhost',ca:cert,rejectUnauthorized:true,method:req.method,path:url.pathname+url.search,headers},up=>{
+    const upstream=request({hostname:'127.0.0.1',port:persistent?18446:18445,servername:persistent?'':'localhost',ca:upstreamCa,rejectUnauthorized:true,method:req.method,path:url.pathname+url.search,headers},up=>{
       res.writeHead(up.statusCode??502,clean(up.headers));
       up.pipe(res);
     });

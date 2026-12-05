@@ -11,20 +11,9 @@ RESOURCE="https://mobility.example.test/mcp"
 CALLBACK="https://chatgpt.com/connector/oauth/mobility-ci-fixture"
 RP="mobility-chatgpt"
 SCOPE="mobility:read"
+from connection_realm_config import write_package
 def prepare():
-    data=dict(password=secrets.token_hex(32),rpSecret=secrets.token_hex(32),clientSecret=secrets.token_hex(32),subject=str(uuid.uuid4()))
-    (ROOT/"private.json").write_text(json.dumps(data))
-    (ROOT/"private.json").chmod(0o600)
-    disabled=dict(standardFlowEnabled=False,directAccessGrantsEnabled=False,implicitFlowEnabled=False,serviceAccountsEnabled=False)
-    base=dict(enabled=True,protocol="openid-connect",publicClient=False,clientAuthenticatorType="client-secret",defaultClientScopes=[],optionalClientScopes=[],fullScopeAllowed=False,**disabled)
-    rp=dict(base,clientId=RP,secret=data["rpSecret"],standardFlowEnabled=True,redirectUris=[CALLBACK],webOrigins=[],attributes={"pkce.code.challenge.method":"S256"},optionalClientScopes=[SCOPE],
-        protocolMappers=[{"name":"subject-identity","protocol":"openid-connect","protocolMapper":"oidc-sub-mapper","config":{"access.token.claim":"true","introspection.token.claim":"true","lightweight.claim":"false"}}])
-    rs=dict(base,clientId=RESOURCE,secret=data["clientSecret"],attributes={"resource_url":RESOURCE})
-    realm=dict(realm="mobility-connection",enabled=True,sslRequired="all",registrationAllowed=False,accessTokenLifespan=120,
-        users=[dict(id=data["subject"],username="synthetic-owner",enabled=True,firstName="Synthetic",lastName="Owner",email="owner@example.test",emailVerified=True,requiredActions=[],credentials=[dict(type="password",value=data["password"],temporary=False)])],
-        clientScopes=[dict(name=SCOPE,protocol="openid-connect",attributes={"include.in.token.scope":"true"},protocolMappers=[{"name":"resource-audience","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.client.audience":RESOURCE,"access.token.claim":"true","id.token.claim":"false","introspection.token.claim":"true"}}])],
-        clients=[rp,rs])
-    (ROOT/"realm.json").write_text(json.dumps(realm))
+    write_package(ROOT,CALLBACK,fixture=True)
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 class LoginForm(HTMLParser):
@@ -48,6 +37,20 @@ def verify():
     discovery=json.loads(body)
     assert discovery["issuer"]==ISSUER and "S256" in discovery["code_challenge_methods_supported"],"discovery mismatch"
     auth=discovery["authorization_endpoint"];token=discovery["token_endpoint"];intro=discovery["introspection_endpoint"]
+    assert discovery["jwks_uri"]==ISSUER+"/protocol/openid-connect/certs","JWKS endpoint mismatch"
+    s,_,body=send(session(),discovery["jwks_uri"]);assert s==200,"JWKS unavailable"
+    keys=json.loads(body)["keys"]
+    assert keys and all(not any(x in k for x in ("d","p","q","dp","dq","qi","k")) for k in keys),"invalid public keys"
+    signing_keys=sorted([k for k in keys if k.get("use")=="sig"],key=lambda k:k["kid"])
+    assert signing_keys,"missing signing key"
+    identity=json.dumps({"issuer":ISSUER,"subject":data["subject"],"keys":signing_keys},sort_keys=True)
+    identity_file=ROOT/"public-identity.json"
+    if identity_file.exists():
+        assert identity_file.read_text()==identity,"connection signing identity changed"
+        print("MOBILITY_CONNECTION_SIGNING_IDENTITY_STABLE",flush=True)
+    else:
+        identity_file.write_text(identity)
+        print("MOBILITY_CONNECTION_SIGNING_IDENTITY_RECORDED",flush=True)
     def params():
         verifier=secrets.token_urlsafe(48)
         challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
@@ -85,6 +88,12 @@ def verify():
     s,_,b=send(session(),token,dict(grant_type="refresh_token",client_id=RP,refresh_token=result["refresh_token"],resource=RESOURCE),basic(data["rpSecret"]))
     refreshed=json.loads(b);assert s==200 and refreshed.get("access_token"),"refresh failed"
     mcp(refreshed);print("MOBILITY_CONFIDENTIAL_REFRESH_OK",flush=True)
+    assert refreshed.get("refresh_token"),"refreshed token missing"
+    s,_,_=send(session(),discovery["revocation_endpoint"],dict(token=refreshed["refresh_token"],token_type_hint="refresh_token"),basic(data["rpSecret"]))
+    assert s==200,"revocation failed"
+    s,_,b=send(session(),token,dict(grant_type="refresh_token",client_id=RP,refresh_token=refreshed["refresh_token"],resource=RESOURCE),basic(data["rpSecret"]))
+    assert s==400 and json.loads(b).get("error")=="invalid_grant","revoked refresh accepted"
+    print("MOBILITY_REVOKED_REFRESH_REJECTED",flush=True)
     c,v=code();s,b=exchange(c,secrets.token_urlsafe(48));assert s==400 and b.get("error")=="invalid_grant","wrong PKCE accepted"
     print("MOBILITY_WRONG_PKCE_REJECTED",flush=True)
     c,v=code();s,b=exchange(c,v,secret=secrets.token_hex(32));assert s in (400,401) and b.get("error") in ("invalid_client","unauthorized_client"),"wrong secret accepted"

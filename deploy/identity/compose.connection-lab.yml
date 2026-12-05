@@ -1,0 +1,7 @@
+# CI-only disposable dual-realm proof. Not a production deployment manifest.
+services:
+  keycloak:
+    environment:
+      KC_FEATURES: resource-indicators
+    volumes:
+      - ${MOBILITY_CONNECTION_LAB_DIR:?CI connection lab directory required}/realm.json:/opt/keycloak/data/import/mobility-connection-realm.json:ro

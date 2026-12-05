@@ -16,3 +16,9 @@ Run `npm ci --ignore-scripts --no-audit --no-fund` then `npm run check:sheets` f
 ## Evidence boundary
 
 The connected Google Sheets integration independently inspected all 25 real tabs and headers, dashboard, profitability and selected formula endpoints on 2026-12-05, in read-only mode. This is separate from the new runtime's access; the dedicated credential and genuine end-to-end runtime read are pending. CI uses synthetic HTTP responses and actual SDK tests. Do not label the full Phase 03 complete before real staging evidence.
+
+## CI evidence · 2026-12-05
+
+- Initial adapter: commit `3adc10e`, [run 47514757579](https://github.com/Emmakex/mobility-manager/actions/runs/47514757579), 32/32 tests passed.
+- Hardened adapter: commit `39227ba`, [run 47514882239](https://github.com/Emmakex/mobility-manager/actions/runs/47514882239), 35/35 tests passed, including typecheck, weighted monetary rounding, canonical single-cell range normalization and actual SDK call/error-boundary tests with synthetic HTTP responses.
+- Live workbook read-only inspection was performed through the connected Sheets integration, not the new runtime. No changes were made to the workbook. Dedicated credential provisioning and a real private-runtime smoke test remain open; the full Phase 03 is not yet accepted.

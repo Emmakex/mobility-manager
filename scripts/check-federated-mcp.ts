@@ -43,7 +43,7 @@ try{
     if(list.tools.length!==7)throw new CrmReadError("MCP_TOOL_CONTRACT_INVALID");
     async function check(name:string,args:Record<string,unknown>){
       const r=await client.callTool({name,arguments:args});
-      if(r.isError||!r.structuredContent||r.structuredContent.source!=="google-sheets"){
+      if(r.isError||!r.structuredContent||(r.structuredContent as Record<string,unknown>).source!=="google-sheets"){
         throw new CrmReadError(lastAuthError!=="NONE"?lastAuthError:"LIVE_MCP_READ_FAILED");
       }
       console.log("LIVE_MCP_OK:"+name);

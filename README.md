@@ -4,7 +4,7 @@
 >
 > **ES:** CRM y gestión operativa autogestionados, asistidos por IA, para transporte, compraventa e intermediación de vehículos, con interfaz MCP y aprobaciones controladas.
 
-**Status / Estado:** v0.1.0 · pre-alpha · 2026-12-05. 65 automated tests passed; real federated CRM reads through local MCP on OVH passed. No persistent MCP listener, production deployment or remote connector yet.
+**Status / Estado:** v0.1.0 · pre-alpha · 2026-12-05. 65 automated tests passed; real federated CRM reads and post-expiry token renewal through local MCP on OVH passed. No persistent MCP listener, production deployment or remote connector yet.
 
 [Public portfolio](https://github.com/Emmakex/Emmakex/blob/main/docs/PORTFOLIO.md) · [Documentation standard](https://github.com/Emmakex/Emmakex/blob/main/docs/DOCUMENTATION_STANDARD.md)
 
@@ -30,7 +30,8 @@ The existing private Google Sheets CRM is the initial business system of record.
 - [CRM integration](docs/crm-integration.md)
 - [Google Sheets read-only adapter and staging gate](docs/sheets-reader.md)
 - [Dedicated Google identity and authentication](docs/google-auth.md)
-- [OVH federation candidate and preflight](docs/ovh-federation.md)
+- [OVH federation and live evidence](docs/ovh-federation.md)
+- [Private runtime supervision candidate](docs/private-runtime.md)
 - [Premium UX and accessibility](docs/ux.md)
 - [Deployment and release gates](docs/deployment.md)
 - [Roadmap](docs/roadmap.md)
@@ -48,6 +49,6 @@ npm test
 npm start
 ```
 
-The local stdio server exposes seven read/calculation tools against synthetic data. See [CI evidence](https://github.com/Emmakex/mobility-manager/actions/runs/47513358972). A dedicated read-only adapter successfully queried the real workbook from Cloud Shell and subsequently passed real federated MCP reads from OVH; see [live evidence](docs/ovh-federation.md). Sustained token renewal, supervised runtime, remote MCP gateway, live write and production certification remain separate gates.
+The local stdio server exposes seven read/calculation tools against synthetic data. See [CI evidence](https://github.com/Emmakex/mobility-manager/actions/runs/47513358972). A dedicated read-only adapter successfully queried the real workbook from Cloud Shell and subsequently passed real federated MCP reads from OVH; see [live evidence](docs/ovh-federation.md). Supervised runtime, remote MCP gateway, live write and production certification remain separate gates.
 
 Copyright (c) 2026 Eduardo Yauri. All rights reserved. Public repository visibility does not grant an open-source license. Do not commit credentials, private spreadsheet identifiers, personal data or production configuration.

@@ -7,7 +7,7 @@ const ISSUER="https://mobility-issuer.kairoseth.com/realms/mobility-workload";
 const AUD="mobility-google-wif",CLIENT="mobility-workload";
 const keySchema=z.object({kty:z.literal("RSA"),use:z.literal("sig"),alg:z.literal("RS256"),kid:z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),n:z.string().regex(/^[A-Za-z0-9_-]{1,1400}$/),e:z.string().regex(/^[A-Za-z0-9_-]{1,16}$/)}).strict();
 const identitySchema=z.object({issuer:z.literal(ISSUER),audience:z.literal(AUD),clientId:z.literal(CLIENT),subject:z.string().uuid(),jwks:z.object({keys:z.array(keySchema).min(1).max(8)}).strict()}).strict();
-const configSchema=z.object({clientId:z.literal(CLIENT),clientSecret:z.string().regex(/^[a-f0-9]{64}$/),issuer:z.literal(ISSUER),audience:z.literal(AUD)});
+const configSchema=z.object({clientId:z.literal(CLIENT),clientSecret:z.string().regex(/^[a-f0-9]{64}$/),issuer:z.literal(ISSUER),audience:z.literal(AUD)}).strict();
 type Identity=z.infer<typeof identitySchema>;
 type Issue=(secret:string,ca:string)=>Promise<unknown>;
 function fail(code:string):never {throw new CrmReadError(code);}

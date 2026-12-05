@@ -53,12 +53,20 @@ jobs:
       - name: Exercise due and not-due TLS maintenance
         run: |
           systemd-analyze calendar '*-*-* 03:15:00 UTC'
+          install -m 0444 "$HOME/.mobility-identity-staging/tls.crt" "$HOME/.mobility-identity-staging/connection-trust-lab.pem"
+          before_projection="$(sha256sum "$HOME/.mobility-identity-staging/connection-trust-lab.pem")"
           bash scripts/renew-private-tls-if-due.sh lab | tee /tmp/mobility-renew-due.log
+          grep -Fx MOBILITY_CONNECTION_TRUST_ROTATED_OK /tmp/mobility-renew-due.log
+          test "$before_projection" != "$(sha256sum "$HOME/.mobility-identity-staging/connection-trust-lab.pem")"
+          cmp "$HOME/.mobility-identity-staging/tls.crt" "$HOME/.mobility-identity-staging/connection-trust-lab.pem"
+          test "$(stat -c '%a' "$HOME/.mobility-identity-staging/connection-trust-lab.pem")" = 444
+          echo MOBILITY_ATOMIC_CONNECTION_TRUST_PROJECTION_OK
           grep -Fx MOBILITY_TLS_SCHEDULED_RENEWAL_OK /tmp/mobility-renew-due.log
           before="$(sha256sum "$HOME/.mobility-identity-staging/tls.crt")"
           bash scripts/renew-private-tls-if-due.sh lab | tee /tmp/mobility-renew-noop.log
           grep -Fx MOBILITY_TLS_NOT_DUE /tmp/mobility-renew-noop.log
           test "$before" = "$(sha256sum "$HOME/.mobility-identity-staging/tls.crt")"
+          cmp "$HOME/.mobility-identity-staging/tls.crt" "$HOME/.mobility-identity-staging/connection-trust-lab.pem"
           echo MOBILITY_TLS_NOT_DUE_UNCHANGED
       - name: Encrypt backup and restore isolated database and issuer
         run: bash scripts/backup-private-identity.sh lab

@@ -15,6 +15,13 @@ DIR="$MOBILITY_IDENTITY_DIR"
 PROJECT=mobility-identity-staging
 UNIT=mobility-crm-health.service
 TRUST=/etc/mobility-runtime/credentials/tls.crt
+CONNECTION_DIR=/etc/mobility-connection
+CONNECTION_TRUST="$CONNECTION_DIR/issuer-trust.pem"
+CONNECTION_PROJECT=0
+if [[ "$MODE" == lab ]]; then
+  CONNECTION_DIR="$DIR"
+  CONNECTION_TRUST="$DIR/connection-trust-lab.pem"
+fi
 COMPOSE=(docker compose --project-name "$PROJECT" --file "$ROOT/deploy/identity/compose.yml")
 fail(){ echo "$1" >&2; exit 1; }
 [[ -d "$DIR" && ! -L "$DIR" && "$(stat -c '%u:%a' "$DIR")" == "$(id -u):700" ]] || fail PRIVATE_DIR_MISMATCH
@@ -54,6 +61,39 @@ probe(){ curl -q --noproxy '*' --silent --fail --cacert "$1" --connect-timeout 2
 key_matches(){
   [[ "$(openssl x509 -in "$1" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum)" == "$(openssl pkey -in "$2" -pubout -outform DER | sha256sum)" ]]
 }
+
+# Optional public-certificate projection. Never copy a key or workload credentials.
+# A same-directory rename prevents a concurrent reader from seeing partial PEM.
+connection_fingerprint(){
+  if [[ "$MODE" == apply ]]; then sudo openssl x509 -in "$CONNECTION_TRUST" -noout -fingerprint -sha256
+  else fingerprint "$CONNECTION_TRUST"; fi
+}
+connection_probe(){
+  if [[ "$MODE" == apply ]]; then
+    sudo curl -q --noproxy '*' --silent --fail --cacert "$CONNECTION_TRUST" --connect-timeout 2 --max-time 5 --output /dev/null "https://127.0.0.1:18446/realms/mobility-workload/.well-known/openid-configuration"
+  else probe "$CONNECTION_TRUST"; fi
+}
+connection_project(){
+  local source="$1" tmp
+  [[ "$CONNECTION_PROJECT" == 1 ]] || return 0
+  if [[ "$MODE" == apply ]]; then
+    tmp="$(sudo mktemp "$CONNECTION_DIR/.issuer-trust.XXXXXXXX")" || return 1
+    if ! sudo install -o root -g root -m 0444 "$source" "$tmp" || ! sudo mv -Tf "$tmp" "$CONNECTION_TRUST"; then
+      sudo rm -f -- "$tmp" || true
+      return 1
+    fi
+    [[ "$(sudo stat -c '%u:%g:%a' "$CONNECTION_TRUST")" == 0:0:444 ]] || return 1
+  else
+    tmp="$(mktemp "$CONNECTION_DIR/.issuer-trust.XXXXXXXX")" || return 1
+    if ! install -m 0444 "$source" "$tmp" || ! mv -Tf "$tmp" "$CONNECTION_TRUST"; then
+      rm -f -- "$tmp"
+      return 1
+    fi
+    [[ "$(stat -c '%u:%a' "$CONNECTION_TRUST")" == "$(id -u):444" ]] || return 1
+  fi
+  [[ "$(connection_fingerprint)" == "$(fingerprint "$source")" ]]
+}
+
 valid_inv(){ [[ "$1" =~ ^[0-9a-f]{32}$ && "$1" != 00000000000000000000000000000000 ]]; }
 prop(){ sudo systemctl show "$UNIT" --property="$1" --value; }
 wait_health(){
@@ -81,6 +121,26 @@ if [[ "$MODE" == apply ]]; then
   [[ "$(sudo stat -c '%U:%a' "$TRUST")" == mobility-runtime:400 ]] || fail RUNTIME_TRUST_PERMISSIONS
   [[ "$(fingerprint "$DIR/tls.crt")" == "$(sudo openssl x509 -in "$TRUST" -noout -fingerprint -sha256)" ]] || fail RUNTIME_TRUST_MISMATCH
 fi
+if [[ "$MODE" == apply ]]; then
+  # The root-controlled gateway directory is optional until the gateway is provisioned.
+  if sudo test -e "$CONNECTION_DIR" || sudo test -L "$CONNECTION_DIR"; then
+    sudo test -d "$CONNECTION_DIR" && ! sudo test -L "$CONNECTION_DIR" || fail CONNECTION_DIRECTORY_MISMATCH
+    [[ "$(sudo stat -c '%u:%a' "$CONNECTION_DIR")" == 0:710 ]] || fail CONNECTION_DIRECTORY_PERMISSIONS
+    sudo test -f "$CONNECTION_TRUST" && ! sudo test -L "$CONNECTION_TRUST" || fail CONNECTION_TRUST_MISSING
+    [[ "$(sudo stat -c '%u:%g:%a' "$CONNECTION_TRUST")" == 0:0:444 ]] || fail CONNECTION_TRUST_PERMISSIONS
+    CONNECTION_PROJECT=1
+  fi
+else
+  if [[ -e "$CONNECTION_TRUST" || -L "$CONNECTION_TRUST" ]]; then
+    [[ -f "$CONNECTION_TRUST" && ! -L "$CONNECTION_TRUST" && "$(stat -c '%u:%a' "$CONNECTION_TRUST")" == "$(id -u):444" ]] || fail CONNECTION_LAB_TRUST_PERMISSIONS
+    CONNECTION_PROJECT=1
+  fi
+fi
+if [[ "$CONNECTION_PROJECT" == 1 ]]; then
+  [[ "$(connection_fingerprint)" == "$(fingerprint "$DIR/tls.crt")" ]] || fail CONNECTION_TRUST_MISMATCH
+  connection_probe || fail CONNECTION_TRUST_INITIAL_PROBE_FAILED
+  echo MOBILITY_CONNECTION_TRUST_PREFLIGHT_OK
+fi
 key_matches "$DIR/tls.crt" "$DIR/tls.key" || fail ORIGINAL_KEY_MISMATCH
 probe "$DIR/tls.crt" || fail INITIAL_TLS_UNAVAILABLE
 # Staging rollover requires the current identity to be healthy; expired-cert repair is separate.
@@ -104,9 +164,11 @@ restore(){
     cat "$BACKUP/old.crt" > "$DIR/tls.crt" || ok=0
     cat "$BACKUP/old.key" > "$DIR/tls.key" || ok=0
     if [[ "$MODE" == apply ]]; then sudo install -o mobility-runtime -g mobility-runtime -m 0400 "$BACKUP/old.crt" "$TRUST" || ok=0; fi
+    connection_project "$BACKUP/old.crt" || ok=0
   fi
   docker start "$KC" >/dev/null || ok=0
   if [[ "$ok" == 1 ]]; then bash "$ROOT/scripts/identity-private.sh" check || ok=0; fi
+  if [[ "$ok" == 1 && "$CONNECTION_PROJECT" == 1 ]]; then connection_probe || ok=0; fi
   if [[ "$MODE" == apply ]]; then sudo systemctl start "$UNIT" || ok=0; if [[ "$ok" == 1 ]]; then wait_health || ok=0; fi; fi
   if [[ "$ok" == 1 ]]; then
     echo MOBILITY_TLS_ROLLBACK_VERIFIED >&2
@@ -137,6 +199,7 @@ docker stop --time 20 "$KC" >/dev/null
 cat "$BACKUP/new.crt" > "$DIR/tls.crt"
 cat "$BACKUP/new.key" > "$DIR/tls.key"
 if [[ "$MODE" == apply ]]; then sudo install -o mobility-runtime -g mobility-runtime -m 0400 "$BACKUP/new.crt" "$TRUST"; fi
+connection_project "$BACKUP/new.crt" || fail CONNECTION_TRUST_PROJECTION_FAILED
 docker start "$KC" >/dev/null
 bash "$ROOT/scripts/identity-private.sh" check
 sha256sum -c "$BACKUP/identity.sha256" >/dev/null
@@ -145,6 +208,10 @@ if probe "$BACKUP/old.crt"; then fail OLD_TLS_TRUST_UNEXPECTEDLY_ACCEPTED; else
   # Only certificate verification failure (curl code 60) counts as rejection.
   rc=$?
   [[ "$rc" == 60 ]] || fail OLD_TLS_NEGATIVE_TEST_INCONCLUSIVE
+fi
+if [[ "$CONNECTION_PROJECT" == 1 ]]; then
+  connection_probe || fail CONNECTION_TRUST_POST_ROTATION_FAILED
+  echo MOBILITY_CONNECTION_TRUST_ROTATED_OK
 fi
 echo MOBILITY_TLS_NEW_TRUST_OK
 echo MOBILITY_TLS_OLD_TRUST_REJECTED

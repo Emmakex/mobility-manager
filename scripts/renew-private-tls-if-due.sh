@@ -21,6 +21,14 @@ if [[ "$MODE" == apply ]]; then
   [[ "$(sudo -n -k systemctl show mobility-crm-health.service -p User --value)" == mobility-runtime ]] || fail RUNTIME_USER_MISMATCH
   [[ "$(sudo -n -k systemctl show mobility-crm-health.service -p UnitFileState --value)" == enabled ]] || fail RUNTIME_NOT_ENABLED
   [[ "$(openssl x509 -in "$CERT" -noout -fingerprint -sha256)" == "$(sudo -n -k openssl x509 -in /etc/mobility-runtime/credentials/tls.crt -noout -fingerprint -sha256)" ]] || fail RUNTIME_TRUST_MISMATCH
+  if sudo -n -k test -e /etc/mobility-connection || sudo -n -k test -L /etc/mobility-connection; then
+    sudo -n -k test -d /etc/mobility-connection && ! sudo -n -k test -L /etc/mobility-connection || fail CONNECTION_DIRECTORY_MISMATCH
+    [[ "$(sudo -n -k stat -c '%u:%a' /etc/mobility-connection)" == 0:710 ]] || fail CONNECTION_DIRECTORY_PERMISSIONS
+    sudo -n -k test -f /etc/mobility-connection/issuer-trust.pem && ! sudo -n -k test -L /etc/mobility-connection/issuer-trust.pem || fail CONNECTION_TRUST_MISSING
+    [[ "$(sudo -n -k stat -c '%u:%g:%a' /etc/mobility-connection/issuer-trust.pem)" == 0:0:444 ]] || fail CONNECTION_TRUST_PERMISSIONS
+    [[ "$(openssl x509 -in "$CERT" -noout -fingerprint -sha256)" == "$(sudo -n -k openssl x509 -in /etc/mobility-connection/issuer-trust.pem -noout -fingerprint -sha256)" ]] || fail CONNECTION_TRUST_MISMATCH
+    echo MOBILITY_CONNECTION_TRUST_CURRENT
+  fi
 fi
 openssl x509 -in "$CERT" -noout -checkend 3600 >/dev/null || fail TLS_MANUAL_RECOVERY_REQUIRED
 curl -q --noproxy '*' --silent --fail --cacert "$CERT" --connect-timeout 2 --max-time 5 --output /dev/null "https://127.0.0.1:18446/realms/mobility-workload/.well-known/openid-configuration" || fail TLS_CURRENT_PROBE_FAILED

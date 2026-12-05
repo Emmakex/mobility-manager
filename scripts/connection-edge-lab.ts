@@ -30,7 +30,7 @@ const server=createServer({key,cert,requestTimeout:15000},(req,res)=>{
   try{url=new URL(req.url,issuer);}catch{reply(400,'invalid_request');return;}
   if(url.origin!==issuer||req.url.split('?')[0]!==url.pathname||allowed.get(url.pathname)!==req.method){reply(404,'not_found');return;}
   if(url.pathname===authorization){
-    const error=checkAuthorizationEntry(url.searchParams,'https://mobility.example.test/mcp','https://chatgpt.com/connector/oauth/mobility-ci-fixture');
+    const error=checkAuthorizationEntry(url.searchParams,'https://mobility.example.test/mcp',persistent?'https://chatgpt.com/connector_platform_oauth_redirect':'https://chatgpt.com/connector/oauth/mobility-ci-fixture');
     if(error){reply(400,error);return;}
   }
   if(persistent&&url.pathname===base+'/protocol/openid-connect/token/introspect'){reply(404,'not_found');return;}

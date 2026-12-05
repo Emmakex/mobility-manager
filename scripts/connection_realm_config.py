@@ -6,19 +6,21 @@ PUBLIC_ORIGIN="https://mobility.kairoseth.com"
 LAB_ORIGIN="https://localhost:18443"
 LAB_RESOURCE="https://mobility.example.test/mcp"
 FIXTURE_CALLBACK="https://chatgpt.com/connector/oauth/mobility-ci-fixture"
+STABLE_CALLBACK="https://chatgpt.com/connector_platform_oauth_redirect"
 REALM="mobility-connection"
 CLIENT="mobility-chatgpt"
 SCOPE="mobility:read"
 
 def validate_callback(value):
+    if value==STABLE_CALLBACK: return value
     p=urlsplit(value)
-    if p.scheme!="https" or p.netloc!="chatgpt.com" or p.query or p.fragment or not re.fullmatch(r"/connector/oauth/(?:[A-Za-z0-9_-]+)?",p.path) or value!="https://chatgpt.com"+p.path:
+    if p.scheme!="https" or p.netloc!="chatgpt.com" or p.query or p.fragment or not re.fullmatch(r"/connector/oauth/[A-Za-z0-9_-]+",p.path) or value!="https://chatgpt.com"+p.path:
         raise ValueError("INVALID_EXACT_CALLBACK")
     return value
 
 def build_config(callback, *, fixture=False):
     validate_callback(callback)
-    if fixture and callback!=FIXTURE_CALLBACK:
+    if fixture and callback not in (FIXTURE_CALLBACK,STABLE_CALLBACK):
         raise ValueError("INVALID_FIXTURE_CALLBACK")
     if not fixture and callback==FIXTURE_CALLBACK:
         raise ValueError("FIXTURE_CALLBACK_FORBIDDEN")
@@ -37,8 +39,12 @@ def build_config(callback, *, fixture=False):
         clientScopes=[dict(name=SCOPE,protocol="openid-connect",attributes={"include.in.token.scope":"true"},protocolMappers=[{"name":"resource-audience","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.client.audience":resource,"access.token.claim":"true","id.token.claim":"false","introspection.token.claim":"true"}}])],
         clients=[rp,rs])
     if not fixture:
-        # Owner enrollment is a separate gate; no invented verified email.
+        # Production owner cannot authenticate before reviewed enrollment.
         del realm["users"][0]["email"]
+        realm["users"][0]["enabled"]=False
+        realm["users"][0]["requiredActions"]=["UPDATE_PASSWORD","CONFIGURE_TOTP"]
+        realm["users"][0]["credentials"][0]["temporary"]=True
+        realm["bruteForceProtected"]=True
     return data,realm
 
 def write_package(directory,callback,*,fixture=False):

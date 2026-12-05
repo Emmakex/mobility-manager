@@ -1,6 +1,6 @@
 import pathlib, sys, tempfile, unittest, os
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"scripts"))
-from connection_realm_config import build_config,write_package,FIXTURE_CALLBACK,PUBLIC_ORIGIN
+from connection_realm_config import build_config,write_package,FIXTURE_CALLBACK,PUBLIC_ORIGIN,STABLE_CALLBACK
 class ConfigTests(unittest.TestCase):
     def test_exact_callback_and_independent_secrets(self):
         cb="https://chatgpt.com/connector/oauth/test-only"
@@ -13,10 +13,21 @@ class ConfigTests(unittest.TestCase):
         self.assertNotEqual(c["rpSecret"],c["clientSecret"])
         self.assertNotEqual(c["password"],c["rpSecret"])
         self.assertFalse(r["users"][0]["emailVerified"])
+        self.assertFalse(r["users"][0]["enabled"])
+        self.assertTrue(r["users"][0]["credentials"][0]["temporary"])
+        self.assertEqual(r["users"][0]["requiredActions"],["UPDATE_PASSWORD","CONFIGURE_TOTP"])
+        self.assertTrue(r["bruteForceProtected"])
         for client in r["clients"]:
             self.assertFalse(client["serviceAccountsEnabled"])
             self.assertFalse(client["directAccessGrantsEnabled"])
             self.assertFalse(client["implicitFlowEnabled"])
+    def test_stable_callback_exact_only(self):
+        _,r=build_config(STABLE_CALLBACK)
+        self.assertEqual(r["clients"][0]["redirectUris"],[STABLE_CALLBACK])
+        _,f=build_config(STABLE_CALLBACK,fixture=True)
+        self.assertTrue(f["users"][0]["enabled"])
+        for cb in (STABLE_CALLBACK+"/",STABLE_CALLBACK+"?x=1",STABLE_CALLBACK+"#x","https://chatgpt.com/connector/oauth/"):
+            with self.assertRaises(ValueError):build_config(cb)
     def test_reject_unsafe_callback(self):
         for cb in (FIXTURE_CALLBACK,"https://chatgpt.com.evil.test/connector/oauth/test","https://chatgpt.com/connector/oauth/*","http://chatgpt.com/connector/oauth/test","https://chatgpt.com/connector/oauth/test?other=1"):
             with self.assertRaises(ValueError):build_config(cb)

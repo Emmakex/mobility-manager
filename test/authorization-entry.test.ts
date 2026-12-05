@@ -17,3 +17,9 @@ test("no scope escalation, wildcard callback or PKCE downgrade",()=>{
   for(const patch of [{scope:"mobility:read mobility:write"},{redirect_uri:callback+"-other"},{code_challenge_method:"plain"},{code_challenge:"short"},{state:""},{client_id:"social-chatgpt"},{response_type:"token"}])
     assert.equal(check(new URLSearchParams({...base,...patch})),"invalid_request");
 });
+
+test("noninteractive OAuth error flow remains exact and rejects ambiguous prompt",()=>{
+  assert.equal(check(new URLSearchParams({...base,prompt:"none"})),null);
+  for(const prompt of ["login","consent","none login",""])assert.equal(check(new URLSearchParams({...base,prompt})),"invalid_request");
+  const dup=new URLSearchParams({...base,prompt:"none"});dup.append("prompt","none");assert.equal(check(dup),"invalid_request");
+});

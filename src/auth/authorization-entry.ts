@@ -3,12 +3,13 @@
 export function checkAuthorizationEntry(params:URLSearchParams,resource:string,callback:string):"invalid_target"|"invalid_request"|null{
   const resources=params.getAll("resource");
   if(resources.length!==1||resources[0]!==resource)return "invalid_target";
-  const allowed=new Set(["client_id","response_type","redirect_uri","scope","state","code_challenge","code_challenge_method","resource","response_mode","ui_locales"]);
+  const allowed=new Set(["client_id","response_type","redirect_uri","scope","state","code_challenge","code_challenge_method","resource","response_mode","ui_locales","prompt"]);
   const seen=new Set<string>();
   for(const [key,value] of params){
     if(!allowed.has(key)||seen.has(key)||value.length>2048)return "invalid_request";
     seen.add(key);
   }
+  if(params.has("prompt")&&params.get("prompt")!=="none")return "invalid_request";
   const locales=params.get("ui_locales");
   if(locales!==null&&(locales.length>256||!/^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*(?: [A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*)*$/.test(locales)))return "invalid_request";
   if(params.get("client_id")!=="mobility-chatgpt"||params.get("response_type")!=="code"||

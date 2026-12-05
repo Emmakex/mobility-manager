@@ -8,7 +8,7 @@ if os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMEN
 ROOT=pathlib.Path(os.environ["MOBILITY_CONNECTION_LAB_DIR"])
 ISSUER="https://localhost:18443/realms/mobility-connection"
 RESOURCE="https://mobility.example.test/mcp"
-CALLBACK="https://chatgpt.com/connector/oauth/mobility-ci-fixture"
+CALLBACK="https://chatgpt.com/connector_platform_oauth_redirect" if os.environ.get("MOBILITY_CONNECTION_PERSISTENT_LAB")=="1" else "https://chatgpt.com/connector/oauth/mobility-ci-fixture"
 RP="mobility-chatgpt"
 SCOPE="mobility:read"
 from connection_realm_config import write_package
@@ -36,6 +36,7 @@ def verify():
     assert status==200,"discovery unavailable"
     discovery=json.loads(body)
     assert discovery["issuer"]==ISSUER and "S256" in discovery["code_challenge_methods_supported"],"discovery mismatch"
+    assert discovery.get("authorization_response_iss_parameter_supported") is True,"RFC9207 metadata missing"
     auth=discovery["authorization_endpoint"];token=discovery["token_endpoint"];intro=discovery["introspection_endpoint"]
     assert discovery["jwks_uri"]==ISSUER+"/protocol/openid-connect/certs","JWKS endpoint mismatch"
     s,_,body=send(session(),discovery["jwks_uri"]);assert s==200,"JWKS unavailable"
@@ -76,6 +77,7 @@ def verify():
         assert location.startswith(CALLBACK+"?"),"wrong callback"
         q=urllib.parse.parse_qs(urllib.parse.urlsplit(location).query)
         assert q.get("state")==[p["state"]] and len(q.get("code",[]))==1,"code or state invalid"
+        assert q.get("iss")==[ISSUER],"RFC9207 success issuer mismatch"
         return q["code"][0],v
     def basic(secret): return {"Authorization":"Basic "+base64.b64encode((RP+":"+secret).encode()).decode()}
     def exchange(c,v,resource=RESOURCE,secret=None):
@@ -84,7 +86,19 @@ def verify():
     def mcp(result):
         payload=dict(token=result["access_token"],endpoint=intro,clientId=RESOURCE,clientSecret=data["clientSecret"],issuer=ISSUER,resource=RESOURCE,expectedSubject=data["subject"])
         subprocess.run(["node","--experimental-strip-types","scripts/connection-check.ts"],input=json.dumps(payload),text=True,check=True)
+    p,_=params()
+    p["prompt"]="none"
+    s,h,_=send(session(),auth+"?"+urllib.parse.urlencode(p))
+    assert s in (301,302,303,307,308),"RFC9207 error redirect missing"
+    loc=h["Location"]
+    assert loc.startswith(CALLBACK+"?"),"RFC9207 error callback mismatch"
+    q=urllib.parse.parse_qs(urllib.parse.urlsplit(loc).query)
+    assert q.get("iss")==[ISSUER] and q.get("state")==[p["state"]] and q.get("error")==["login_required"] and "code" not in q,"RFC9207 error issuer or state mismatch"
+    print("MOBILITY_RFC9207_ERROR_ISSUER_OK",flush=True)
     s,result=exchange(*code())
+    print("MOBILITY_RFC9207_SUCCESS_ISSUER_OK",flush=True)
+    if os.environ.get("MOBILITY_CONNECTION_PERSISTENT_LAB")=="1":
+        print("MOBILITY_STABLE_CALLBACK_LAB_OK",flush=True)
     assert s==200 and result.get("access_token"),"PKCE exchange failed"
     mcp(result)
     print("MOBILITY_CONFIDENTIAL_PKCE_OK",flush=True)

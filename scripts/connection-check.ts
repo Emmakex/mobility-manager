@@ -6,7 +6,7 @@ import {createIntrospector} from "../src/auth/introspection.ts";
 import {createPrivateConnectionIntrospector} from "../src/auth/private-connection-introspection.ts";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
-import {MobilityResourcePolicy,READ_TOOLS} from "../src/auth/mcp-resource.ts";
+import {MobilityResourcePolicy,READ_TOOLS,STATUS_TOOL} from "../src/auth/mcp-resource.ts";
 import {startMobilityOAuthLab} from "../src/mcp/oauth-http-lab.ts";
 if(process.env.GITHUB_ACTIONS!=="true"||process.env.RUNNER_ENVIRONMENT!=="github-hosted")throw Error("CI_ONLY");
 try{
@@ -34,4 +34,17 @@ try{
     console.log("MOBILITY_REAL_OAUTH_MCP_READ_OK");
     if(persistent)console.log("MOBILITY_PRIVATE_INTROSPECTION_MCP_OK");
   }finally{await client.close();await lab.close();}
+  if(persistent){
+    const statusPolicy=new MobilityResourcePolicy(cfg,{introspect,profile:"status"});
+    const statusLab=await startMobilityOAuthLab(statusPolicy);
+    const statusClient=new Client({name:"mobility-status-ci",version:"0.1.0"});
+    try{
+      await statusClient.connect(new StreamableHTTPClientTransport(statusLab.url,{requestInit:{headers:{authorization:header}}}));
+      assert.deepEqual((await statusClient.listTools()).tools.map(t=>t.name),[STATUS_TOOL]);
+      const r=await statusClient.callTool({name:STATUS_TOOL,arguments:{}});
+      assert.deepEqual(r.structuredContent,{service:"kairoseth-mobility-manager",mode:"connection-check",crmEnabled:false,writesEnabled:false});
+      for(const name of READ_TOOLS)assert.equal((await statusPolicy.authorize(header,name)).ok,false);
+      console.log("MOBILITY_AUTHENTICATED_STATUS_ONLY_OK");
+    }finally{await statusClient.close();await statusLab.close();}
+  }
 }catch{console.error("MOBILITY_REAL_OAUTH_CHECK_FAILED");process.exitCode=1;}

@@ -1,0 +1,33 @@
+# Candidate unit: installation and enablement are separate gates.
+[Unit]
+Description=Mobility Manager authenticated status-only MCP gateway
+After=network-online.target docker.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+[Service]
+Type=simple
+User=mobility-connection
+Group=mobility-connection
+WorkingDirectory=/opt/mobility-connection/app
+ExecStart=/opt/mobility-runtime/node/bin/node --experimental-strip-types /opt/mobility-connection/app/src/runtime/connection-gateway.ts
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=15s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryMax=256M
+CPUQuota=50%
+TasksMax=48
+[Install]
+WantedBy=multi-user.target

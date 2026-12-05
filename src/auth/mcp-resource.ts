@@ -1,13 +1,15 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Protected-resource policy. Trusted introspection is injected; no token issuer here.
 export const READ_SCOPE="mobility:read";
+export const STATUS_TOOL="mobility_get_status";
+export type ResourceProfile="read"|"status";
 export const READ_TOOLS=Object.freeze([
   "mobility_get_dashboard","crm_list_clients","crm_list_opportunities","vehicle_list_inventory",
   "transport_calculate_margin","transport_calculate_quote","vehicle_evaluate_purchase"
 ] as const);
 export type ResourceConfig=Readonly<{resource:string;issuer:string;clientId:string;ownerSubject:string;workspaceId:string}>;
 export type Authorization={ok:true;actorId:string;workspaceId:string}|{ok:false;status:401|403|503;challenge?:string};
-type Options={introspect:(token:string)=>Promise<unknown>;now?:()=>number};
+type Options={introspect:(token:string)=>Promise<unknown>;now?:()=>number;profile?:ResourceProfile};
 function canonical(value:string){
   const u=new URL(value);
   if(u.protocol!=="https:"||u.href!==value||u.username||u.password||u.search||u.hash)throw Error("INVALID_RESOURCE_CONFIG");
@@ -25,9 +27,11 @@ export class MobilityResourcePolicy {
     if(resource.pathname!=="/mcp"||config.issuer===config.resource||config.issuer.endsWith("/realms/mobility-workload")||
       config.clientId!=="mobility-chatgpt"||!identifier.test(config.ownerSubject)||!identifier.test(config.workspaceId))throw Error("INVALID_RESOURCE_CONFIG");
     this.#config=Object.freeze({...config});
-    this.#options=options;
+    if(options.profile!==undefined&&options.profile!=="read"&&options.profile!=="status")throw Error("INVALID_RESOURCE_PROFILE");
+    this.#options=Object.freeze({...options});
     this.metadataUrl=resource.origin+"/.well-known/oauth-protected-resource/mcp";
   }
+  get profile():ResourceProfile{return this.#options.profile??"read";}
   metadata(){return {resource:this.#config.resource,authorization_servers:[this.#config.issuer],scopes_supported:[READ_SCOPE],bearer_methods_supported:["header"]};}
   #deny(status:401|403,missing=false):Authorization{
     const error=missing?"":status===401?', error="invalid_token"':', error="insufficient_scope"';
@@ -48,7 +52,7 @@ export class MobilityResourcePolicy {
     if(!Array.isArray(audience)||audience.length!==1||audience[0]!==this.#config.resource)return this.#deny(401);
     // Initial profile grants only read/pure calculation. Do not silently accept additional scopes.
     if(claims.scope!==READ_SCOPE)return this.#deny(403);
-    if(tool!==undefined&&!READ_TOOLS.some(name=>name===tool))return this.#deny(403);
+    if(tool!==undefined&&!(this.profile==="status"?tool===STATUS_TOOL:READ_TOOLS.some(name=>name===tool)))return this.#deny(403);
     return {ok:true,actorId:this.#config.ownerSubject,workspaceId:this.#config.workspaceId};
   }
 }

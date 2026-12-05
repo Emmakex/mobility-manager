@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
-// Synthetic-only, loopback-only stateless MCP transport. No live reader or public bind option.
+// Loopback-only stateless MCP transport. No live reader or public bind option.
 import {createServer,type IncomingMessage,type ServerResponse} from "node:http";
 import {StreamableHTTPServerTransport} from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import {createSyntheticServer} from "./server.ts";
+import {createStatusServer} from "./status-server.ts";
 import type {MobilityResourcePolicy} from "../auth/mcp-resource.ts";
 const MAX_BODY=65536;
 const methods=new Set(["initialize","notifications/initialized","ping","tools/list","tools/call"]);
@@ -13,8 +14,10 @@ async function parse(req:IncomingMessage){
   for await(const part of req){const b=Buffer.isBuffer(part)?part:Buffer.from(part);size+=b.length;if(size>MAX_BODY)throw Error("BODY_LIMIT");chunks.push(b);}
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks))) as unknown;
 }
-export async function startMobilityOAuthLab(policy:MobilityResourcePolicy){
-  let host="",inFlight=0;
+async function startProtectedHttp(policy:MobilityResourcePolicy,deployment:boolean){
+  if(deployment&&(policy.profile!=="status"||policy.metadata().resource!=="https://mobility.kairoseth.com/mcp"||
+    policy.metadata().authorization_servers[0]!=="https://mobility.kairoseth.com/realms/mobility-connection"))throw Error("INVALID_CONNECTION_DEPLOYMENT_PROFILE");
+  let host=deployment?"mobility.kairoseth.com":"",inFlight=0;
   const path=new URL(policy.metadataUrl).pathname;
   const server=createServer({requestTimeout:10000,maxHeaderSize:32768},(req,res)=>{
     if(req.socket.remoteAddress!=="127.0.0.1"||req.headers.host!==host||req.headers.origin!==undefined){send(res,403,{error:"Forbidden"});return;}
@@ -49,7 +52,7 @@ export async function startMobilityOAuthLab(policy:MobilityResourcePolicy){
         }
         const auth=await policy.authorize(req.headers.authorization,tool);
         if(!auth.ok){deny(auth);return;}
-        const mcp=createSyntheticServer();
+        const mcp=policy.profile==="status"?createStatusServer():createSyntheticServer();
         const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
         const close=()=>{void mcp.close().catch(()=>{});};
         res.once("close",close);
@@ -60,9 +63,14 @@ export async function startMobilityOAuthLab(policy:MobilityResourcePolicy){
     })();
   });
   server.headersTimeout=5000;
-  await new Promise<void>((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",()=>{server.off("error",reject);resolve();});});
+  await new Promise<void>((resolve,reject)=>{server.once("error",reject);server.listen(deployment?18083:0,"127.0.0.1",()=>{server.off("error",reject);resolve();});});
   const address=server.address();if(!address||typeof address==="string")throw Error("LAB_BIND_FAILED");
-  host="127.0.0.1:"+address.port;
-  return {url:new URL("http://"+host+"/mcp"),metadataUrl:new URL("http://"+host+path),
+  const local="127.0.0.1:"+address.port;
+  if(!deployment)host=local;
+  return {url:new URL("http://"+local+"/mcp"),metadataUrl:new URL("http://"+local+path),
     close:async()=>{await new Promise<void>((resolve,reject)=>{server.close(e=>e?reject(e):resolve());server.closeAllConnections();});}};
 }
+
+export function startMobilityOAuthLab(policy:MobilityResourcePolicy){return startProtectedHttp(policy,false);}
+// Fixed private port and canonical Host. This entrypoint cannot select business tools.
+export function startMobilityConnectionGateway(policy:MobilityResourcePolicy){return startProtectedHttp(policy,true);}

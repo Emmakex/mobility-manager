@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { transportMargin, transportQuote, evaluatePurchase, MAX_CENTS } from "../src/domain/finance.ts";
+const trip = {revenueCents:15000,fuelCents:2500,tollParkingCents:500,otherDirectCents:1000,totalMetres:100000,durationMinutes:180};
+const purchase = {purchaseCents:600000,reconditioningCents:60000,paperworkCents:35000,advertisingCents:15000,warrantyReserveCents:40000,otherCents:0,expectedSaleCents:950000};
+test("trip margin includes every direct cost and return distance",()=>{const r=transportMargin(trip);assert.equal(r.marginCents,11000);assert.equal(r.marginPerKmCents,110);assert.equal(r.marginPerHourCents,3667);assert.equal(r.marginBps,7333);});
+test("loss remains negative",()=>{const r=transportMargin({...trip,revenueCents:1000});assert.equal(r.marginCents,-3000);assert.equal(r.marginPerKmCents,-30);});
+test("zero denominators return null",()=>{const r=transportMargin({...trip,revenueCents:0,totalMetres:0,durationMinutes:0});assert.equal(r.marginBps,null);assert.equal(r.marginPerKmCents,null);assert.equal(r.marginPerHourCents,null);});
+test("integer cents and nonnegative bounded values enforced",()=>{for(const bad of [-1,1.5,NaN,Infinity,MAX_CENTS+1])assert.throws(()=>transportMargin({...trip,fuelCents:bad}),RangeError);});
+test("quote targets margin on sale, not markup",()=>{assert.equal(transportQuote({directCostCents:8000,allocatedOverheadCents:2000,targetMarginBps:2000}).suggestedPriceCents,12500);});
+test("quote rounds upward",()=>{assert.equal(transportQuote({directCostCents:100,allocatedOverheadCents:0,targetMarginBps:3333}).suggestedPriceCents,150);});
+test("quote rejects zero cost and invalid margin",()=>{assert.throws(()=>transportQuote({directCostCents:0,allocatedOverheadCents:0,targetMarginBps:2000}));assert.throws(()=>transportQuote({directCostCents:1,allocatedOverheadCents:0,targetMarginBps:10000}));});
+test("vehicle estimate includes warranty reserve",()=>{const r=evaluatePurchase(purchase);assert.equal(r.totalCostCents,750000);assert.equal(r.marginCents,200000);assert.equal(r.marginOnCostBps,2667);assert.equal(r.marginOnSaleBps,2105);});
+test("vehicle loss and zero sale",()=>{const r=evaluatePurchase({...purchase,expectedSaleCents:0});assert.equal(r.marginCents,-750000);assert.equal(r.marginOnSaleBps,null);});
+test("vehicle bounds",()=>assert.throws(()=>evaluatePurchase({...purchase,purchaseCents:-1}),RangeError));

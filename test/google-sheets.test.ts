@@ -4,9 +4,12 @@ import {GoogleSheetsReader} from "../src/crm/google-sheets.ts";
 import {CrmReadError} from "../src/crm/reader.ts";
 import {HEADERS,TAB_NAMES,DASHBOARD_LABELS} from "../src/crm/schema.ts";
 import {privateSheetsReader} from "../src/crm/private-config.ts";
+import {Client} from "@modelcontextprotocol/sdk/client/index.js";
+import {InMemoryTransport} from "@modelcontextprotocol/sdk/inMemory.js";
+import {createReaderServer} from "../src/mcp/server.ts";
 const workbookId="synthetic_fixture_workbook_00000000";
 const token="synthetic_token_not_a_credential";
-type Options={duplicate?:boolean;overflow?:boolean;badHeader?:boolean;orphan?:boolean;formulaMissing?:boolean;badAmount?:boolean;denied?:boolean;badRange?:boolean;badLocale?:boolean;expanded?:boolean;missingId?:boolean;badEnum?:boolean};
+type Options={duplicate?:boolean;overflow?:boolean;badHeader?:boolean;orphan?:boolean;formulaMissing?:boolean;badAmount?:boolean;denied?:boolean;badRange?:boolean;badLocale?:boolean;expanded?:boolean;missingId?:boolean;badEnum?:boolean;weighted?:boolean;singleCell?:boolean};
 function mock(options:Options={}){
   const calls:URL[]=[];
   const fetcher:typeof fetch=async(input,init)=>{
@@ -20,7 +23,7 @@ function mock(options:Options={}){
       const tab=range.split("!")[0].replace(/'/g,"");
       let values:(string|number|null)[][]=[];
       if(u.searchParams.get("valueRenderOption")==="FORMULA")values=[[options.formulaMissing?"":"=IF(A2=\"\",\"\",1)"]];
-      else if(tab==="Dashboard")values=[["Indicador","Transportes","Automoción","Total"],...DASHBOARD_LABELS.map((l,i)=>[l,i===8?10000:0,i===8?null:0,i===8?10000:0])];
+      else if(tab==="Dashboard")values=[["Indicador","Transportes","Automoción","Total"],...DASHBOARD_LABELS.map((l,i)=>[l,i===8?10000:i===2&&options.weighted?40.7385:0,i===8?null:0,i===8?10000:i===2&&options.weighted?40.7385:0])];
       else if(tab==="Inicio")values=[["REGLA OPERATIVA","CRM"]];
       else{
         values=[[...HEADERS[tab]]];
@@ -29,7 +32,7 @@ function mock(options:Options={}){
         if(tab==="Vehículos en venta")values.push(["STK-1","Furgoneta","","","","","","","","","",9500,"Disponible"]);
         if(tab==="Rentabilidad")for(const l of ["Transportes","Automoción","Común","TOTAL"])values.push([l,0,0,0,0,0]);
       }
-      return {range:options.badRange&&i===0?"Other!A1:B1":range,majorDimension:"ROWS",values};
+      return {range:options.badRange&&i===0?"Other!A1:B1":options.singleCell?range.replace(/!([A-Z]+[0-9]+):\1$/,"!$1"):range,majorDimension:"ROWS",values};
     })});
   };
   return {reader:new GoogleSheetsReader({workbookId,token:async()=>token,fetcher}),calls};
@@ -51,3 +54,24 @@ test("mismatched range fails closed",()=>rejected({badRange:true},"RANGE_MISMATC
 test("unexpected locale fails closed",()=>rejected({badLocale:true},"SCHEMA_MISMATCH"));
 test("expanded source grid requires review",()=>rejected({expanded:true},"CAPACITY_REVIEW_REQUIRED"));
 test("private configuration must be explicit",()=>{assert.throws(()=>privateSheetsReader({}),CrmReadError);assert.throws(()=>new GoogleSheetsReader({workbookId:"../escape",token:async()=>token}),CrmReadError);});
+
+test("weighted estimates round to nearest cent instead of rejecting fractional results",async()=>{
+  const d=await mock({weighted:true}).reader.dashboard();
+  const metrics=d.metrics;
+  assert.equal(metrics[2].transport,4074);assert.equal(metrics[2].total,4074);
+});
+test("canonical single-cell formula ranges accepted",async()=>{
+  assert.equal((await mock({singleCell:true}).reader.dashboard()).source,"google-sheets");
+});
+test("configured reader exposed via actual MCP protocol; errors remain redacted",async()=>{
+  for(const options of [{},{denied:true}]){
+    const server=createReaderServer(mock(options).reader),client=new Client({name:"reader-test",version:"0.1.0"});
+    const [ct,st]=InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(st);await client.connect(ct);
+      const r=await client.callTool({name:"crm_list_clients",arguments:{line:"Automoción",limit:1}});
+      if("denied" in options){assert.equal(r.isError,true);assert.ok(JSON.stringify(r).includes("ACCESS_DENIED"));assert.ok(!JSON.stringify(r).includes("private response"));assert.ok(!JSON.stringify(r).includes(token));}
+      else {assert.equal((r.structuredContent as Record<string,unknown>).source,"google-sheets");assert.equal((r.structuredContent as Record<string,unknown>).total,1);}
+    }finally{await client.close();await server.close();}
+  }
+});

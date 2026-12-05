@@ -26,18 +26,21 @@ function identifier(v:Cell|undefined):string {
 function choice<T extends string>(v:Cell|undefined,allowed:readonly T[]):T {
   if(typeof v!=="string"||!allowed.includes(v as T))fail("INVALID_ENUM");return v as T;
 }
-function cents(v:Cell|undefined,nullable=false,negative=false):number|null {
+function cents(v:Cell|undefined,nullable=false,negative=false,roundDerived=false):number|null {
   if(!filled(v)&&nullable)return null;
   if(typeof v!=="number"||!Number.isFinite(v)||(!negative&&v<0)||Math.abs(v)>1e12)fail("INVALID_AMOUNT");
   // Dashboard and business records use actual numeric cells, not locale-formatted text.
-  const scaled=v*100,rounded=Math.round(scaled);
-  if(!Number.isSafeInteger(rounded)||Math.abs(scaled-rounded)>0.0001)fail("INVALID_PRECISION");
+  const scaled=v*100,rounded=Math.sign(scaled)*Math.round(Math.abs(scaled)+1e-9);
+  if(!Number.isSafeInteger(rounded)||(!roundDerived&&Math.abs(scaled-rounded)>0.0001))fail("INVALID_PRECISION");
   return rounded;
 }
 function count(v:Cell|undefined):number {
   if(typeof v!=="number"||!Number.isSafeInteger(v)||v<0)fail("INVALID_COUNT");return v;
 }
-function normalizedRange(v:string){return v.replace(/'/g,"");}
+function normalizedRange(v:string){
+  const clean=v.replace(/'/g,"");
+  return clean.replace(/!([A-Z]+[0-9]+):\1$/,"!$1");
+}
 function page<T>(items:readonly T[],p:Page,asOf:string) {
   if(!Number.isSafeInteger(p.offset)||p.offset<0||p.offset>10000||!Number.isSafeInteger(p.limit)||p.limit<1||p.limit>50)fail("INVALID_PAGE");
   const rows=items.slice(p.offset,p.offset+p.limit);
@@ -122,7 +125,7 @@ export class GoogleSheetsReader implements CrmReader {
     const fin=table.get("Rentabilidad")!;
     if(fin.length!==5||["Transportes","Automoción","Común","TOTAL"].some((v,i)=>fin[i+1]?.[0]!==v))fail("SCHEMA_MISMATCH");
     const financial=fin.slice(1).map(r=>({line:r[0],revenueCents:cents(r[1],false,true),directCostCents:cents(r[2],false,true),directMarginCents:cents(r[3],false,true),overheadCents:cents(r[4],false,true),operatingEstimateCents:cents(r[5],false,true)}));
-    const metrics=dash.slice(1).map((r,i)=>({label:r[0],transport:i===0||i===1||i===7?count(r[1]):cents(r[1],false,true),automotive:i===0||i===1||i===7?count(r[2]):cents(r[2],i===8,true),total:i===0||i===1||i===7?count(r[3]):cents(r[3],false,true)}));
+    const metrics=dash.slice(1).map((r,i)=>({label:r[0],transport:i===0||i===1||i===7?count(r[1]):cents(r[1],false,true,i===2),automotive:i===0||i===1||i===7?count(r[2]):cents(r[2],i===8,true,i===2),total:i===0||i===1||i===7?count(r[3]):cents(r[3],false,true,i===2)}));
     const formulas=Object.entries(FORMULA_COLUMNS).flatMap(([t,cols])=>cols.flatMap(c=>[a1(t,c+"2:"+c+"2"),a1(t,c+"301:"+c+"301")]));
     const cells=await this.values(formulas,"FORMULA");
     if(cells.some(r=>typeof r[0]?.[0]!=="string"||!r[0][0].startsWith("=")))fail("FORMULA_MISSING");

@@ -60,17 +60,32 @@ export class GoogleSheetsReader implements CrmReader {
       const token=await this.config.token();
       if(typeof token!=="string"||!/^[A-Za-z0-9._~+\/-]{20,8192}={0,2}$/.test(token))fail("INVALID_CREDENTIAL");
       const res=await (this.config.fetcher??fetch)(url,{method:"GET",headers:{Authorization:"Bearer "+token,Accept:"application/json"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)});
-      if(!res.ok)fail(res.status===401||res.status===403?"ACCESS_DENIED":res.status===429?"RATE_LIMITED":"PROVIDER_UNAVAILABLE");
+      if(!res.ok){
+        // Safe operational diagnostics: numeric HTTP status and fixed operation only.
+        const status=res.status;
+        await res.body?.cancel().catch(()=>{});
+        throw new CrmReadError(status===401||status===403?"ACCESS_DENIED":status===429?"RATE_LIMITED":status===400?"INVALID_PROVIDER_REQUEST":status===404?"WORKBOOK_NOT_FOUND":"PROVIDER_UNAVAILABLE",
+          {operation:path===""?"metadata":params.get("valueRenderOption")==="FORMULA"?"formulas":"values",httpStatus:status});
+      }
       // A hard upper bound; cancel rather than retaining unbounded response data.
       if(!res.body)fail("INVALID_RESPONSE");
       const reader=res.body.getReader(), chunks:Uint8Array[]=[];let total=0;
       try {while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>4_000_000){await reader.cancel();fail("RESPONSE_TOO_LARGE");}chunks.push(value);}} finally {reader.releaseLock();}
       const all=new Uint8Array(total);let offset=0;for(const chunk of chunks){all.set(chunk,offset);offset+=chunk.length;}
       return JSON.parse(new TextDecoder().decode(all));
-    } catch(e) {if(e instanceof CrmReadError)throw e;fail("PROVIDER_UNAVAILABLE");}
+    } catch(e) {
+      if(e instanceof CrmReadError)throw e;
+      const operation=path===""?"metadata":params.get("valueRenderOption")==="FORMULA"?"formulas":"values";
+      if(e instanceof SyntaxError)throw new CrmReadError("INVALID_RESPONSE",{operation});
+      const cause=(e as {cause?:{code?:unknown}}|null)?.cause?.code;
+      const allowed=["ENOTFOUND","EAI_AGAIN","ECONNREFUSED","ECONNRESET","ETIMEDOUT","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_SOCKET","CERT_HAS_EXPIRED","UNABLE_TO_VERIFY_LEAF_SIGNATURE","SELF_SIGNED_CERT_IN_CHAIN"];
+      const networkCode=typeof cause==="string"&&allowed.includes(cause)?cause:undefined;
+      const timedOut=e instanceof Error&&(e.name==="TimeoutError"||e.name==="AbortError");
+      throw new CrmReadError(timedOut?"PROVIDER_TIMEOUT":"PROVIDER_UNAVAILABLE",{operation,...(networkCode?{networkCode}:{})});
+    }
   }
   private async metadata(){
-    const raw=await this.get("",new URLSearchParams({fields:"spreadsheetId,properties(locale,timeZone),sheets(properties(title,sheetType,gridProperties(rowCount,columnCount))"}));
+    const raw=await this.get("",new URLSearchParams({fields:"spreadsheetId,properties(locale,timeZone),sheets(properties(title,sheetType,gridProperties(rowCount,columnCount)))"}));
     const checked=metadataSchema.safeParse(raw);
     if(!checked.success)fail("INVALID_RESPONSE");
     const m=checked.data;

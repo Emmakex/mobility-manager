@@ -17,7 +17,10 @@ function mock(options:Options={}){
     assert.equal(u.origin,"https://sheets.googleapis.com");assert.equal(init?.method,"GET");assert.equal(init?.redirect,"error");
     assert.equal(new Headers(init?.headers).get("authorization"),"Bearer "+token);
     if(options.denied)return new Response("private response must not leak",{status:403});
-    if(!u.pathname.endsWith("/values:batchGet"))return Response.json({spreadsheetId:workbookId,properties:{locale:options.badLocale?"en_US":"es_ES",timeZone:"Europe/Madrid"},sheets:TAB_NAMES.map(title=>({properties:{title,sheetType:"GRID",gridProperties:{rowCount:title==="Inicio"||title==="Rentabilidad"?50:options.expanded&&title==="Clientes"?1001:1000,columnCount:26}}}))});
+    if(!u.pathname.endsWith("/values:batchGet")){
+      assert.equal(u.searchParams.get("fields"),"spreadsheetId,properties(locale,timeZone),sheets(properties(title,sheetType,gridProperties(rowCount,columnCount)))");
+      return Response.json({spreadsheetId:workbookId,properties:{locale:options.badLocale?"en_US":"es_ES",timeZone:"Europe/Madrid"},sheets:TAB_NAMES.map(title=>({properties:{title,sheetType:"GRID",gridProperties:{rowCount:title==="Inicio"||title==="Rentabilidad"?50:options.expanded&&title==="Clientes"?1001:1000,columnCount:26}}}))});
+    }
     const ranges=u.searchParams.getAll("ranges");
     return Response.json({spreadsheetId:workbookId,valueRanges:ranges.map((range,i)=>{
       const tab=range.split("!")[0].replace(/'/g,"");
@@ -74,4 +77,17 @@ test("configured reader exposed via actual MCP protocol; errors remain redacted"
       else {assert.equal((r.structuredContent as Record<string,unknown>).source,"google-sheets");assert.equal((r.structuredContent as Record<string,unknown>).total,1);}
     }finally{await client.close();await server.close();}
   }
+});
+
+test("provider bad request reports only fixed operation and status",async()=>{
+ const reader=new GoogleSheetsReader({workbookId,token:async()=>token,fetcher:async()=>new Response("secret raw response "+token,{status:400})});
+ await assert.rejects(()=>reader.dashboard(),(e:unknown)=>e instanceof CrmReadError&&e.code==="INVALID_PROVIDER_REQUEST"&&e.diagnostic?.operation==="metadata"&&e.diagnostic.httpStatus===400&&!JSON.stringify(e).includes(token));
+});
+test("provider network error is allowlisted and redacted",async()=>{
+ const reader=new GoogleSheetsReader({workbookId,token:async()=>token,fetcher:async()=>{throw new TypeError("secret URL "+token,{cause:{code:"ENOTFOUND"}});}});
+ await assert.rejects(()=>reader.dashboard(),(e:unknown)=>e instanceof CrmReadError&&e.code==="PROVIDER_UNAVAILABLE"&&e.diagnostic?.networkCode==="ENOTFOUND"&&!JSON.stringify(e).includes(token));
+});
+test("invalid JSON does not expose provider body",async()=>{
+ const reader=new GoogleSheetsReader({workbookId,token:async()=>token,fetcher:async()=>new Response("invalid "+token)});
+ await assert.rejects(()=>reader.dashboard(),(e:unknown)=>e instanceof CrmReadError&&e.code==="INVALID_RESPONSE"&&e.diagnostic?.operation==="metadata"&&!JSON.stringify(e).includes(token));
 });

@@ -51,6 +51,10 @@ def verify():
     else:
         identity_file.write_text(identity)
         print("MOBILITY_CONNECTION_SIGNING_IDENTITY_RECORDED",flush=True)
+    if os.environ.get("MOBILITY_CONNECTION_PERSISTENT_LAB")=="1":
+        s,_,_=send(session(),intro,{"token":"fixture"})
+        assert s==404,"private introspection exposed"
+        print("MOBILITY_PUBLIC_INTROSPECTION_BLOCKED",flush=True)
     def params():
         verifier=secrets.token_urlsafe(48)
         challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")

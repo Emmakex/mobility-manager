@@ -33,6 +33,7 @@ const server=createServer({key,cert,requestTimeout:15000},(req,res)=>{
     const error=checkAuthorizationEntry(url.searchParams,'https://mobility.example.test/mcp','https://chatgpt.com/connector/oauth/mobility-ci-fixture');
     if(error){reply(400,error);return;}
   }
+  if(persistent&&url.pathname===base+'/protocol/openid-connect/token/introspect'){reply(404,'not_found');return;}
   if(Number(req.headers['content-length']??0)>65536){reply(413,'invalid_request');return;}
   const chunks:Buffer[]=[];let size=0;
   req.on('data',chunk=>{

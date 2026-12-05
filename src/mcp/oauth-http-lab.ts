@@ -16,7 +16,7 @@ async function parse(req:IncomingMessage){
 export async function startMobilityOAuthLab(policy:MobilityResourcePolicy){
   let host="",inFlight=0;
   const path=new URL(policy.metadataUrl).pathname;
-  const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:32768},(req,res)=>{
+  const server=createServer({requestTimeout:10000,maxHeaderSize:32768},(req,res)=>{
     if(req.socket.remoteAddress!=="127.0.0.1"||req.headers.host!==host||req.headers.origin!==undefined){send(res,403,{error:"Forbidden"});return;}
     if(req.method==="GET"&&req.url===path){send(res,200,policy.metadata());return;}
     if(req.url!=="/mcp"){send(res,404,{error:"Not found"});return;}
@@ -59,6 +59,7 @@ export async function startMobilityOAuthLab(policy:MobilityResourcePolicy){
       finally{inFlight--;}
     })();
   });
+  server.headersTimeout=5000;
   await new Promise<void>((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",()=>{server.off("error",reject);resolve();});});
   const address=server.address();if(!address||typeof address==="string")throw Error("LAB_BIND_FAILED");
   host="127.0.0.1:"+address.port;

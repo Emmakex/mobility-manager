@@ -44,7 +44,14 @@ check(){
   local cid
   cid="$("${COMPOSE[@]}" ps -q keycloak)"
   [[ -n "$cid" && "$(docker port "$cid" 8443/tcp)" == "127.0.0.1:18446" ]] || fail IDENTITY_BINDING_MISMATCH
-  [[ -z "$("${COMPOSE[@]}" port postgres 5432 2>/dev/null || true)" ]] || fail DATABASE_PORT_EXPOSED
+  local dbcid
+  dbcid="$("${COMPOSE[@]}" ps -q postgres)"
+  [[ -n "$dbcid" ]] || fail DATABASE_CONTAINER_MISSING
+  # Compose port output is not authoritative for an unpublished EXPOSE declaration.
+  # Read only port-related fields, never the container environment.
+  docker inspect --format '{"bindings":{{json .HostConfig.PortBindings}},"publishAll":{{json .HostConfig.PublishAllPorts}},"networkMode":{{json .HostConfig.NetworkMode}},"ports":{{json .NetworkSettings.Ports}},"running":{{json .State.Running}}}' "$dbcid" |
+    node "$ROOT/scripts/check-private-db-port.mjs" || fail DATABASE_PORT_EXPOSURE_UNVERIFIED
+  echo DATABASE_HOST_PORTS_ABSENT
   WORK="$MOBILITY_IDENTITY_DIR" MOBILITY_LAB_PORT=18446 MOBILITY_EXPORT_PUBLIC=1 node "$ROOT/scripts/issuer-lab-check.mjs"
   echo MOBILITY_PRIVATE_IDENTITY_CHECK_OK
 }

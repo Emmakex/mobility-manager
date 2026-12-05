@@ -20,6 +20,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
+      - run: node --test test/private-db-port.test.mjs
       - run: bash -n scripts/ovh-preflight.sh && bash -n scripts/cloud-shell-smoke.sh && bash -n scripts/issuer-lab.sh
   issuer-lab:
     runs-on: ubuntu-latest

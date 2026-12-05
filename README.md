@@ -4,7 +4,7 @@
 >
 > **ES:** CRM y gestión operativa autogestionados, asistidos por IA, para transporte, compraventa e intermediación de vehículos, con interfaz MCP y aprobaciones controladas.
 
-**Status / Estado:** v0.1.0 · pre-alpha · 2026-12-05. 65 automated tests passed; real federated CRM reads and post-expiry token renewal through local MCP on OVH passed. Private health service installed and controlled recovery passed on OVH; no persistent MCP listener, production deployment or remote connector yet.
+**Status / Estado:** v0.1.0 · pre-alpha · 2026-12-05. 70 automated tests passed; real federated CRM reads and post-expiry token renewal through local MCP on OVH passed. Private health service, controlled recovery and boot enablement validated on OVH (actual host reboot pending); no persistent MCP listener, production deployment or remote connector yet.
 
 [Public portfolio](https://github.com/Emmakex/Emmakex/blob/main/docs/PORTFOLIO.md) · [Documentation standard](https://github.com/Emmakex/Emmakex/blob/main/docs/DOCUMENTATION_STANDARD.md)
 
@@ -49,6 +49,6 @@ npm test
 npm start
 ```
 
-The local stdio server exposes seven read/calculation tools against synthetic data. See [CI evidence](https://github.com/Emmakex/mobility-manager/actions/runs/47513358972). A dedicated read-only adapter successfully queried the real workbook from Cloud Shell and subsequently passed real federated MCP reads from OVH; see [live evidence](docs/ovh-federation.md). Boot coordination and credential lifecycle, remote MCP gateway, live write and production certification remain separate gates.
+The local stdio server exposes seven read/calculation tools against synthetic data. See [CI evidence](https://github.com/Emmakex/mobility-manager/actions/runs/47513358972). A dedicated read-only adapter successfully queried the real workbook from Cloud Shell and subsequently passed real federated MCP reads from OVH; see [live evidence](docs/ovh-federation.md). Actual host boot test and credential lifecycle, remote MCP gateway, live write and production certification remain separate gates.
 
 Copyright (c) 2026 Eduardo Yauri. All rights reserved. Public repository visibility does not grant an open-source license. Do not commit credentials, private spreadsheet identifiers, personal data or production configuration.

@@ -96,3 +96,15 @@ jobs:
       - run: bash scripts/connection-lab.sh
       - run: bash -n scripts/connection-persistence-lab.sh
       - run: bash scripts/connection-persistence-lab.sh
+  connection-import-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: bash -n scripts/import-private-connection-realm.sh && bash -n scripts/connection-import-lab.sh
+      - run: bash scripts/connection-import-lab.sh

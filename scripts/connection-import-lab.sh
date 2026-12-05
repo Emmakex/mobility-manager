@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Same import implementation with isolated hosted CI credentials and containers.
+set -Eeuo pipefail
+umask 077
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || exit 1
+export MOBILITY_IDENTITY_DIR="$HOME/.mobility-identity-staging"
+export MOBILITY_CONNECTION_DIR="$HOME/.mobility-connection-staging"
+for d in "$MOBILITY_IDENTITY_DIR" "$MOBILITY_CONNECTION_DIR"; do
+  [[ ! -e "$d" && ! -L "$d" ]] || exit 1
+done
+PROJECT=mobility-identity-staging
+[[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ]] || exit 1
+[[ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT")" ]] || exit 1
+[[ -z "$(docker network ls -q --filter "label=com.docker.compose.project=$PROJECT")" ]] || exit 1
+BASE=(docker compose -p "$PROJECT" -f deploy/identity/compose.yml -f deploy/identity/compose.boot.yml)
+COMPOSE=("${BASE[@]}" -f deploy/identity/compose.connection.yml)
+cleanup(){ "${COMPOSE[@]}" down --volumes >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+mkdir -m 700 "$MOBILITY_CONNECTION_DIR"
+PYTHONPATH=scripts python3 - <<'PY'
+from pathlib import Path
+from connection_realm_config import write_package,STABLE_CALLBACK
+write_package(Path.home()/".mobility-connection-staging",STABLE_CALLBACK)
+PY
+bash scripts/identity-private.sh install
+for s in postgres keycloak; do docker update --restart=unless-stopped "$("${BASE[@]}" ps -q "$s")" >/dev/null; done
+bash scripts/import-private-connection-realm.sh lab
+# Exact actual public-shaped issuer and disabled owner survive recreation.
+"${COMPOSE[@]}" up -d --no-deps --force-recreate keycloak
+bash scripts/identity-private.sh check
+python3 scripts/check-private-connection-realm.py live
+echo MOBILITY_PRODUCTION_SHAPED_PRIVATE_IMPORT_LAB_OK

@@ -1,0 +1,7 @@
+# Reviewed private overlay. Use only with base + boot and validated private package.
+services:
+  keycloak:
+    environment:
+      KC_FEATURES: resource-indicators
+    volumes:
+      - ${MOBILITY_CONNECTION_DIR:?private connection directory required}/realm.json:/opt/keycloak/data/import/mobility-connection-realm.json:ro

@@ -67,7 +67,7 @@ test("HTTP discovery and official SDK client expose only seven synthetic tools; 
     const tools=(await client.listTools()).tools;
     assert.deepEqual(tools.map(t=>t.name).sort(),[...READ_TOOLS].sort());
     const r=await client.callTool({name:"mobility_get_dashboard",arguments:{}});
-    assert.notEqual(r.isError,true);assert.equal((r.structuredContent as Record<string,unknown>).source,"synthetic");
+    assert.notEqual(r.isError,true);assert.equal((r.structuredContent as Record<string,unknown>).source,"synthetic-fixtures");
     active=false;assert.equal((await rpc(lab.url,call("mobility_get_dashboard"),bearer)).status,401);
   }finally{await client.close();await lab.close();}
 });

@@ -66,7 +66,13 @@ wait_health(){
   return 1
 }
 if [[ "$MODE" == apply ]]; then
-  sudo -v
+  if [[ "${MOBILITY_TLS_UNATTENDED:-}" == 1 ]]; then
+    # Never rely on a cached interactive sudo ticket in a maintenance job.
+    sudo(){ command sudo -n -k "$@"; }
+    sudo true || fail NONINTERACTIVE_SUDO_UNAVAILABLE
+  else
+    sudo -v
+  fi
   [[ "$(prop User)" == mobility-runtime && "$(prop UnitFileState)" == enabled && "$(prop ActiveState)" == active && "$(prop FragmentPath)" == "/etc/systemd/system/$UNIT" ]] || fail RUNTIME_UNIT_MISMATCH
   FIRST="$(prop InvocationID)"
   valid_inv "$FIRST" || fail INITIAL_INVOCATION_MISSING

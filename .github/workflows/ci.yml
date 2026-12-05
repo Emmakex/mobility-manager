@@ -21,7 +21,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: node --test test/private-db-port.test.mjs
-      - run: bash -n scripts/ovh-preflight.sh && bash -n scripts/cloud-shell-smoke.sh && bash -n scripts/issuer-lab.sh && bash -n scripts/google-wif-provision.sh && bash -n scripts/install-private-runtime.sh && bash -n scripts/check-private-recovery.sh && bash -n scripts/enable-private-boot.sh && bash -n scripts/rotate-private-tls.sh
+      - run: bash -n scripts/ovh-preflight.sh && bash -n scripts/cloud-shell-smoke.sh && bash -n scripts/issuer-lab.sh && bash -n scripts/google-wif-provision.sh && bash -n scripts/install-private-runtime.sh && bash -n scripts/check-private-recovery.sh && bash -n scripts/enable-private-boot.sh && bash -n scripts/rotate-private-tls.sh && bash -n scripts/renew-private-tls-if-due.sh && bash -n scripts/install-tls-timer.sh
   issuer-lab:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -49,8 +49,16 @@ jobs:
         run: |
           export MOBILITY_IDENTITY_DIR="$HOME/.mobility-identity-staging"
           docker compose -p mobility-identity-staging -f deploy/identity/compose.yml -f deploy/identity/compose.boot.yml config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin); assert all(c["services"][s]["restart"]=="unless-stopped" for s in ["postgres","keycloak"]); assert not c["services"]["postgres"].get("ports"); print("MOBILITY_BOOT_OVERRIDE_OK")'
-      - name: Rotate private TLS and verify old trust rejection
-        run: bash scripts/rotate-private-tls.sh lab
+      - name: Exercise due and not-due TLS maintenance
+        run: |
+          systemd-analyze calendar '*-*-* 03:15:00 UTC'
+          bash scripts/renew-private-tls-if-due.sh lab | tee /tmp/mobility-renew-due.log
+          grep -Fx MOBILITY_TLS_SCHEDULED_RENEWAL_OK /tmp/mobility-renew-due.log
+          before="$(sha256sum "$HOME/.mobility-identity-staging/tls.crt")"
+          bash scripts/renew-private-tls-if-due.sh lab | tee /tmp/mobility-renew-noop.log
+          grep -Fx MOBILITY_TLS_NOT_DUE /tmp/mobility-renew-noop.log
+          test "$before" = "$(sha256sum "$HOME/.mobility-identity-staging/tls.crt")"
+          echo MOBILITY_TLS_NOT_DUE_UNCHANGED
       - name: Recreate containers and verify persistent identity
         run: |
           export MOBILITY_IDENTITY_DIR="$HOME/.mobility-identity-staging"

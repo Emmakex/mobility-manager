@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Kairoseth Mobility private TLS maintenance (%i)
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=mobility-tls-renewal@%i.service
+
+[Install]
+WantedBy=timers.target

@@ -4,7 +4,7 @@
 >
 > **ES:** CRM y gestión operativa autogestionados, asistidos por IA, para transporte, compraventa e intermediación de vehículos, con interfaz MCP y aprobaciones controladas.
 
-**Status / Estado:** v0.1.0 · pre-alpha · 2026-12-05. 70 automated tests passed; real federated CRM reads and post-expiry token renewal through local MCP on OVH passed. Private health service, controlled recovery and boot enablement validated on OVH (actual host reboot pending); no persistent MCP listener, production deployment or remote connector yet.
+**Status / Estado:** v0.1.0 · pre-alpha · 2026-12-05. 70 automated tests passed; real federated CRM reads and post-expiry token renewal through local MCP on OVH passed. Private health service, controlled recovery, boot enablement and manual TLS rollover validated on OVH (actual host reboot pending); no persistent MCP listener, production deployment or remote connector yet.
 
 [Public portfolio](https://github.com/Emmakex/Emmakex/blob/main/docs/PORTFOLIO.md) · [Documentation standard](https://github.com/Emmakex/Emmakex/blob/main/docs/DOCUMENTATION_STANDARD.md)
 

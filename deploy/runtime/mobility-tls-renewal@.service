@@ -1,0 +1,16 @@
+[Unit]
+Description=Kairoseth Mobility private TLS maintenance (%i)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=%i
+WorkingDirectory=/opt/mobility-maintenance
+Environment=PATH=/opt/mobility-runtime/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/bin/bash /opt/mobility-maintenance/scripts/renew-private-tls-if-due.sh apply
+TimeoutStartSec=20min
+TimeoutStopSec=5min
+UMask=0077
+# Existing operator has Docker and sudo access; this is intentionally not the CRM runtime.
+# No sudoers policy is installed or expanded by this package.

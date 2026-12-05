@@ -72,3 +72,16 @@ jobs:
         run: |
           export MOBILITY_IDENTITY_DIR="$HOME/.mobility-identity-staging"
           docker compose -p mobility-identity-staging -f deploy/identity/compose.yml down --volumes
+  connection-oauth-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: bash -n scripts/connection-lab.sh
+      - run: bash scripts/connection-lab.sh

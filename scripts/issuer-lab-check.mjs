@@ -41,15 +41,17 @@ try{
   stage="DISCOVERY";
   const discovery=await call(base+"/.well-known/openid-configuration");
   requireTrue(discovery.status===200&&discovery.body.issuer===c.issuer);
-  stage="ADMIN_SUBJECT_LOOKUP";
+  stage="ADMIN_TOKEN";
   // Synthetic admin credentials only; never use password grant in deployment.
   const admin=await call("/realms/master/protocol/openid-connect/token",{method:"POST",form:{client_id:"admin-cli",grant_type:"password",username:c.adminUser,password:c.adminPassword}});
   requireTrue(admin.status===200&&typeof admin.body.access_token==="string");
   const authorization="Bearer "+admin.body.access_token;
+  stage="ADMIN_CLIENT_LOOKUP";
   const clients=await call("/admin/realms/mobility-workload/clients?clientId="+encodeURIComponent(c.clientId),{authorization});
-  requireTrue(clients.status===200&&Array.isArray(clients.body)&&clients.body.length===1&&clients.body[0].clientId===c.clientId);
+  requireTrue(clients.status===200&&Array.isArray(clients.body)&&clients.body.length===1&&clients.body[0].clientId===c.clientId&&clients.body[0].serviceAccountsEnabled===true&&typeof clients.body[0].id==="string");
+  stage="ADMIN_SERVICE_ACCOUNT_LOOKUP";
   const user=await call("/admin/realms/mobility-workload/clients/"+encodeURIComponent(clients.body[0].id)+"/service-account-user",{authorization});
-  requireTrue(user.status===200&&typeof user.body.id==="string"&&user.body.id.length>0&&user.body.serviceAccountClientId===c.clientId);
+  requireTrue(user.status===200&&typeof user.body.id==="string"&&user.body.id.length>0&&user.body.username==="service-account-"+c.clientId&&user.body.enabled===true);
   const expectedSubject=user.body.id;
   stage="JWKS";
   const jwks=await call(base+"/protocol/openid-connect/certs");
@@ -59,9 +61,12 @@ try{
   const issue=secret=>call(tokenPath,{method:"POST",form:{grant_type:"client_credentials",client_id:c.clientId,client_secret:secret}});
   const first=await issue(c.clientSecret);
   requireTrue(first.status===200);
+  stage="FIRST_SIGNED_JWT";
   jwt(first.body.access_token,jwks.body,expectedSubject);
+  stage="SECOND_CLIENT_CREDENTIALS";
   const second=await issue(c.clientSecret);
   requireTrue(second.status===200);
+  stage="SECOND_SIGNED_JWT";
   jwt(second.body.access_token,jwks.body,expectedSubject);
   stage="NEGATIVE_CREDENTIALS";
   const wrong=await issue("invalid-synthetic-secret");

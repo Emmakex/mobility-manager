@@ -4,12 +4,13 @@ set -Eeuo pipefail
 set +x
 umask 077
 MODE="${1:-}"
-[[ "$(id -u)" != 0 && "$#" == 1 ]] || { echo OPERATOR_REQUIRED; exit 1; }
+[[ "$(id -u)" != 0 && ( "$#" == 1 || ( "$#" == 2 && "$2" == dual ) ) ]] || { echo OPERATOR_REQUIRED; exit 1; }
 case "$MODE" in
   apply) [[ "${GITHUB_ACTIONS:-}" != true ]] || exit 1;;
   lab) [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || exit 1;;
   *) echo INVALID_MODE; exit 1;;
 esac
+DUAL="${2:-}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export MOBILITY_IDENTITY_DIR="$HOME/.mobility-identity-staging"
 DIR="$MOBILITY_IDENTITY_DIR"
@@ -28,6 +29,19 @@ DB="$(docker inspect --format '{{.Id}}' "$DB")"
 [[ "$(docker inspect --format '{{.State.Health.Status}}' "$DB")" == healthy ]] || fail DATABASE_NOT_HEALTHY
 [[ "$(docker inspect --format '{{.Config.Image}}' "$DB")" == "$PG_IMAGE" ]] || fail DATABASE_IMAGE_MISMATCH
 [[ "$(docker inspect --format '{{json .HostConfig.PortBindings}}' "$DB")" =~ ^(\{\}|null)$ ]] || fail DATABASE_PORT_EXPOSURE
+[[ "$(docker inspect --format '{{.HostConfig.PublishAllPorts}}' "$DB")" == false ]] || fail DATABASE_PUBLISH_ALL
+COUNT="$(docker exec "$DB" psql -X -At -v ON_ERROR_STOP=1 -U mobilityidentity -d mobilityidentity -c "SELECT count(*) FROM realm WHERE name='mobility-connection';")"
+if [[ "$DUAL" == dual ]]; then
+  [[ "$COUNT" == 1 && "$(node --version)" == v22.16.0 ]] || fail DUAL_BACKUP_BASELINE_INVALID
+  [[ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge 4194304 ]] || fail ISSUER_RESTORE_MEMORY_HEADROOM
+  CONNECTION="$HOME/.mobility-connection-staging"
+  [[ -f "$CONNECTION/public-identity.json" && ! -L "$CONNECTION/public-identity.json" ]] || fail CONNECTION_PUBLIC_IDENTITY_MISSING
+  # This archive format is intentionally limited to the disabled-owner, pre-gateway stage.
+  python3 "$ROOT/scripts/check-private-connection-realm.py" live
+  [[ ! -e /etc/mobility-connection && ! -L /etc/mobility-connection ]] || fail GATEWAY_BACKUP_FORMAT_REQUIRED
+else
+  [[ "$COUNT" == 0 ]] || fail DUAL_BACKUP_REQUIRED
+fi
 [[ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge 2097152 ]] || fail RESTORE_MEMORY_HEADROOM
 df -Pk "$HOME" | awk 'NR==2 {ok=($4-1048576 >= $2/5)} END {exit !ok}' || fail BACKUP_DISK_HEADROOM
 if [[ "$MODE" == apply ]]; then
@@ -69,6 +83,14 @@ done
 if [[ "$MODE" == apply ]]; then
   sudo -n -k cat /etc/mobility-runtime/runtime.env > "$WORK/data/runtime.env"
   NAMES+=(runtime.env)
+fi
+if [[ "$DUAL" == dual ]]; then
+  for name in private.json realm.json public-identity.json; do
+    [[ -f "$CONNECTION/$name" && ! -L "$CONNECTION/$name" && "$(stat -c '%u' "$CONNECTION/$name")" == "$(id -u)" ]] || fail CONNECTION_BACKUP_FILE_INVALID
+    [[ "$(stat -c '%s' "$CONNECTION/$name")" -le 65536 ]] || fail CONNECTION_BACKUP_FILE_TOO_LARGE
+    install -m 0600 "$CONNECTION/$name" "$WORK/data/connection-$name"
+    NAMES+=("connection-$name")
+  done
 fi
 # Logical consistent snapshot of the dedicated database. No live SQL mutation.
 docker exec "$DB" pg_dump -U mobilityidentity -d mobilityidentity -Fc --no-owner --no-acl > "$WORK/data/identity.dump" 2>"$WORK/dump.stderr" || fail DATABASE_DUMP_FAILED
@@ -127,13 +149,16 @@ PY
 echo MOBILITY_ISOLATED_POSTGRES_RESTORE_OK
 docker rm -f -v "$LAB" >/dev/null
 LAB=""
-if [[ "$MODE" == lab ]]; then
+if [[ "$DUAL" == dual ]]; then
+  bash "$ROOT/scripts/restore-issuer-lab.sh" "$WORK/restore" dual
+elif [[ "$MODE" == lab ]]; then
   bash "$ROOT/scripts/restore-issuer-lab.sh" "$WORK/restore"
 fi
 mv "$OUT/candidate.tar.gpg" "$OUT/identity.tar.gpg"
 (cd "$OUT" && sha256sum identity.tar.gpg > SHA256SUMS && sha256sum -c SHA256SUMS)
 chmod 600 "$OUT/identity.tar.gpg" "$OUT/SHA256SUMS"
 echo MOBILITY_PRIVATE_IDENTITY_BACKUP_OK
+if [[ "$DUAL" == dual ]]; then echo MOBILITY_DUAL_REALM_BACKUP_OK; fi
 printf 'BACKUP_DIRECTORY=%s\n' "$OUT"
 echo NO_LIVE_DATABASE_RESTORE
 echo NO_GOOGLE_WIF_CHANGES

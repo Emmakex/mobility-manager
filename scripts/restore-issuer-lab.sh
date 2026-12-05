@@ -3,15 +3,33 @@
 set -Eeuo pipefail
 set +x
 umask 077
-[[ "$(id -u)" != 0 && "$#" == 1 && "$(node --version)" == v22.16.0 ]] || { echo OPERATOR_NODE22_REQUIRED; exit 1; }
+[[ "$(id -u)" != 0 && ( "$#" == 1 || ( "$#" == 2 && "$2" == dual ) ) && "$(node --version)" == v22.16.0 ]] || { echo OPERATOR_NODE22_REQUIRED; exit 1; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIR="$(realpath -e "$1")"
+DUAL="${2:-}"
+FEATURES=()
 fail(){ echo "$1" >&2; exit 1; }
 case "$DIR" in "$HOME"/.mobility-backup-work.*/restore|"$HOME"/.mobility-restore-work.*/restore) ;; *) fail RESTORE_PATH_NOT_ALLOWED;; esac
 [[ -d "$DIR" && "$(stat -c '%u:%a' "$DIR")" == "$(id -u):700" ]] || fail RESTORE_DIR_PERMISSIONS
 for name in config.json postgres.env keycloak.env public-identity.json tls.crt tls.key identity.dump; do
   [[ -f "$DIR/$name" && ! -L "$DIR/$name" && "$(stat -c '%u' "$DIR/$name")" == "$(id -u)" ]] || fail RESTORE_FILE_INVALID
 done
+if [[ "$DUAL" == dual ]]; then
+  for name in private.json realm.json public-identity.json; do
+    p="$DIR/connection-$name"
+    [[ -f "$p" && ! -L "$p" && "$(stat -c '%u:%a' "$p")" == "$(id -u):600" && "$(stat -c '%s' "$p")" -le 65536 ]] || fail CONNECTION_RESTORE_FILE_INVALID
+  done
+  [[ ! -e "$DIR/connection" && ! -L "$DIR/connection" ]] || fail CONNECTION_RESTORE_PATH_EXISTS
+  mkdir -m 700 "$DIR/connection"
+  for name in private.json realm.json public-identity.json; do
+    install -m 0600 "$DIR/connection-$name" "$DIR/connection/$name"
+  done
+  FEATURES=(--features=resource-indicators)
+else
+  for name in private.json realm.json public-identity.json; do
+    [[ ! -e "$DIR/connection-$name" && ! -L "$DIR/connection-$name" ]] || fail DUAL_RESTORE_REQUIRED
+  done
+fi
 sudo -n -k true || fail NONINTERACTIVE_SUDO_UNAVAILABLE
 [[ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge 4194304 ]] || fail ISSUER_RESTORE_MEMORY_HEADROOM
 df -Pk "$HOME" | awk 'NR==2 {ok=($4-1048576 >= $2/5)} END {exit !ok}' || fail ISSUER_RESTORE_DISK_HEADROOM
@@ -70,7 +88,7 @@ docker exec -i "$DB" pg_restore -U mobilityidentity -d mobilityidentity --no-own
 KC="$(docker run -d --pull never --network "$NET" --restart=no --memory 2048m --cpus 2 --pids-limit 256 --label com.kairoseth.mobility.restore-lab=true --env-file "$WORK/keycloak.env" \
   --mount "type=bind,src=$WORK/tls.crt,dst=/lab/tls.crt,readonly" \
   --mount "type=bind,src=$WORK/tls.key,dst=/lab/tls.key,readonly" \
-  "$KC_IMAGE" start --db=postgres --db-url-host=postgres --db-url-database=mobilityidentity --db-username=mobilityidentity --cache=local --hostname=https://mobility-issuer.kairoseth.com --http-enabled=false --https-certificate-file=/lab/tls.crt --https-certificate-key-file=/lab/tls.key)"
+  "$KC_IMAGE" start "${FEATURES[@]}" --db=postgres --db-url-host=postgres --db-url-database=mobilityidentity --db-username=mobilityidentity --cache=local --hostname=https://mobility-issuer.kairoseth.com --http-enabled=false --https-certificate-file=/lab/tls.crt --https-certificate-key-file=/lab/tls.key)"
 for cid in "$KC" "$DB"; do
   [[ "$(docker inspect --format '{{index .Config.Labels "com.kairoseth.mobility.restore-lab"}}' "$cid")" == true ]] || fail RESTORE_CONTAINER_LABEL
   [[ "$(docker inspect --format '{{json .HostConfig.PortBindings}}' "$cid")" =~ ^(\{\}|null)$ ]] || fail RESTORE_PORT_EXPOSURE
@@ -98,6 +116,13 @@ done
 sha256sum -c "$WORK/identity.sha256" >/dev/null
 echo MOBILITY_RESTORED_REALM_SIGNING_KEYS_MATCH
 echo MOBILITY_RESTORED_ISSUER_SIGNATURE_OK
+if [[ "$DUAL" == dual ]]; then
+  [[ "$(docker inspect --format '{{.State.Pid}}' "$KC")" == "$PID" ]] || fail RESTORE_ISSUER_PID_CHANGED
+  [[ -z "$("${NS[@]}" ip -4 route show default)" && -z "$("${NS[@]}" ip -6 route show default)" ]] || fail RESTORE_NETWORK_HAS_DEFAULT_ROUTE
+  "${AS_OPERATOR[@]}" env -i PATH=/usr/bin:/bin HOME="$HOME" /usr/bin/python3 "$ROOT/scripts/check-private-connection-realm.py" restore "$DIR"
+  cmp "$DIR/connection-public-identity.json" "$DIR/connection/public-identity.json" || fail CONNECTION_IDENTITY_CHANGED
+  echo MOBILITY_DUAL_REALM_RESTORE_OK
+fi
 docker rm -f -v "$KC" >/dev/null; KC=""
 docker rm -f -v "$DB" >/dev/null; DB=""
 docker network rm "$NET" >/dev/null; NET=""

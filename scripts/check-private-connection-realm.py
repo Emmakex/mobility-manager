@@ -12,19 +12,19 @@ def require(v):
     if not v: raise ValueError("CHECK_FAILED")
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
-def check(mode):
+def check(mode,root=ROOT,package=PACKAGE,port=18446):
     global stage
-    c=load_production_package(PACKAGE)
+    c=load_production_package(package)
     if mode=="package":
         print("MOBILITY_DISABLED_OWNER_PACKAGE_VALIDATED")
         return
-    context=ssl.create_default_context(cafile=str(ROOT/"tls.crt"))
+    context=ssl.create_default_context(cafile=str(root/"tls.crt"))
     op=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=context),NoRedirect())
     def send(path,fields=None,authorization=None):
         require(path.startswith(("/realms/","/admin/realms/")))
         headers={"Accept":"application/json"}
         if authorization:headers["Authorization"]=authorization
-        req=urllib.request.Request("https://127.0.0.1:18446"+path,data=urllib.parse.urlencode(fields).encode() if fields is not None else None,headers=headers)
+        req=urllib.request.Request("https://127.0.0.1:"+str(port)+path,data=urllib.parse.urlencode(fields).encode() if fields is not None else None,headers=headers)
         try:
             with op.open(req,timeout=10) as r: status,h,body=r.status,r.headers,r.read(262145)
         except urllib.error.HTTPError as r:
@@ -45,7 +45,7 @@ def check(mode):
     require("client_secret_basic" in m["token_endpoint_auth_methods_supported"])
     print("MOBILITY_PRODUCTION_ISSUER_METADATA_OK",flush=True)
     stage="ADMIN_READ"
-    admin=json.loads((ROOT/"config.json").read_text())
+    admin=json.loads((root/"config.json").read_text())
     token=obj("/realms/master/protocol/openid-connect/token",dict(grant_type="password",client_id="admin-cli",username=admin["adminUser"],password=admin["adminPassword"]))["access_token"]
     auth="Bearer "+token
     realm=obj("/admin/realms/"+REALM,authorization=auth)
@@ -90,20 +90,28 @@ def check(mode):
     sign=[{x:k[x] for x in ("kty","use","alg","kid","n","e")} for k in keys if k.get("use")=="sig" and k.get("kty")=="RSA" and k.get("alg")=="RS256"]
     require(1<=len(sign)<=8 and len({k["kid"] for k in sign})==len(sign))
     result=dict(issuer=ISSUER,subject=c["subject"],jwks=dict(keys=sorted(sign,key=lambda k:k["kid"])))
-    p=PACKAGE/"public-identity.json"
+    p=package/"public-identity.json"
     if p.exists() or p.is_symlink():
         require(not p.is_symlink() and p.is_file() and p.stat().st_uid==os.getuid() and p.stat().st_mode&0o777==0o600 and p.stat().st_size<=65536)
         require(json.loads(p.read_text())==result)
         print("MOBILITY_PRODUCTION_CONNECTION_IDENTITY_STABLE",flush=True)
     else:
+        require(mode!="restore")
         fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
         with os.fdopen(fd,"w") as f:json.dump(result,f)
         print("MOBILITY_PRODUCTION_CONNECTION_IDENTITY_RECORDED",flush=True)
     print("MOBILITY_PRIVATE_CONNECTION_REALM_CHECK_OK",flush=True)
 if __name__=="__main__":
     try:
-        require(len(sys.argv)==2 and sys.argv[1] in ("package","live"))
-        check(sys.argv[1])
+        if len(sys.argv)==3 and sys.argv[1]=="restore":
+            root=pathlib.Path(sys.argv[2]).resolve(strict=True)
+            require(root.name=="restore" and root.parent.parent==pathlib.Path.home() and root.parent.name.startswith((".mobility-backup-work.",".mobility-restore-work.")))
+            require(root.is_dir() and root.stat().st_uid==os.getuid() and root.stat().st_mode&0o777==0o700)
+            check("restore",root,root/"connection",8443)
+            print("MOBILITY_RESTORED_CONNECTION_REALM_OK",flush=True)
+        else:
+            require(len(sys.argv)==2 and sys.argv[1] in ("package","live"))
+            check(sys.argv[1])
     except Exception:
         print("MOBILITY_PRIVATE_CONNECTION_CHECK_FAILED_STAGE="+stage,file=sys.stderr)
         sys.exit(1)

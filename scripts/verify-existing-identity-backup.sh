@@ -3,7 +3,8 @@
 set -Eeuo pipefail
 set +x
 umask 077
-[[ "$(id -u)" != 0 && "$#" == 1 && "$(node --version)" == v22.16.0 ]] || { echo OPERATOR_NODE22_REQUIRED; exit 1; }
+[[ "$(id -u)" != 0 && ( "$#" == 1 || ( "$#" == 2 && "$2" == dual ) ) && "$(node --version)" == v22.16.0 ]] || { echo OPERATOR_NODE22_REQUIRED; exit 1; }
+DUAL="${2:-}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail(){ echo "$1" >&2; exit 1; }
 [[ "$1" =~ ^identity\.[A-Za-z0-9]{8}$ ]] || fail INVALID_BACKUP_DIRECTORY_NAME
@@ -32,10 +33,11 @@ mkdir -m 700 "$WORK/gpg" "$WORK/restore"
 export GNUPGHOME="$WORK/gpg"
 (ulimit -f 131072; gpg --no-options --batch --no-tty --pinentry-mode loopback --no-symkey-cache --passphrase-fd 3 --decrypt --output "$WORK/decrypted.tar" "$DIR/identity.tar.gpg" 3<<<"$PASS" 2>"$WORK/decrypt.stderr") || fail BACKUP_DECRYPTION_FAILED
 unset PASS
-python3 - "$WORK" <<'PY'
+python3 - "$WORK" "$DUAL" <<'PY'
 import pathlib,sys,tarfile,shutil
 w=pathlib.Path(sys.argv[1])
 expected={"config.json","realm.json","postgres.env","keycloak.env","tls.crt","tls.key","public-identity.json","identity.dump","runtime.env"}
+if sys.argv[2]=="dual": expected.update({"connection-private.json","connection-realm.json","connection-public-identity.json"})
 with tarfile.open(w/"decrypted.tar","r:") as t:
     m=t.getmembers()
     assert len(m)==len(expected) and {x.name for x in m}==expected
@@ -46,5 +48,11 @@ print("MOBILITY_EXISTING_BACKUP_DECRYPTED_OK")
 PY
 # Current pinned public identity must match the archive; no archived configuration is applied.
 cmp -s "$IDENTITY/public-identity.json" "$WORK/restore/public-identity.json" || fail ARCHIVED_REALM_IDENTITY_DIFFERS
-bash "$ROOT/scripts/restore-issuer-lab.sh" "$WORK/restore"
+if [[ "$DUAL" == dual ]]; then
+  cmp -s "$HOME/.mobility-connection-staging/public-identity.json" "$WORK/restore/connection-public-identity.json" || fail ARCHIVED_CONNECTION_IDENTITY_DIFFERS
+  bash "$ROOT/scripts/restore-issuer-lab.sh" "$WORK/restore" dual
+  echo MOBILITY_EXISTING_DUAL_REALM_BACKUP_VERIFIED
+else
+  bash "$ROOT/scripts/restore-issuer-lab.sh" "$WORK/restore"
+fi
 echo MOBILITY_EXISTING_BACKUP_FULL_RESTORE_VERIFIED

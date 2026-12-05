@@ -30,3 +30,11 @@ bash scripts/import-private-connection-realm.sh lab
 bash scripts/identity-private.sh check
 python3 scripts/check-private-connection-realm.py live
 echo MOBILITY_PRODUCTION_SHAPED_PRIVATE_IMPORT_LAB_OK
+# Legacy archive must now refuse an incomplete workload-only snapshot.
+if bash scripts/backup-private-identity.sh lab >"$HOME/.mobility-legacy-backup-test.log" 2>&1; then
+  echo LEGACY_BACKUP_ACCEPTED_DUAL_REALM >&2
+  exit 1
+fi
+grep -Fx DUAL_BACKUP_REQUIRED "$HOME/.mobility-legacy-backup-test.log"
+bash scripts/backup-private-identity.sh lab dual
+echo MOBILITY_DUAL_REALM_ENCRYPTED_RECOVERY_LAB_OK

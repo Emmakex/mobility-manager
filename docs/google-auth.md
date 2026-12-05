@@ -1,6 +1,6 @@
 # Phase 03B — Dedicated Google identity
 
-Use one dedicated identity with Viewer access only to the mobility workbook, no Drive-wide permissions, no domain-wide delegation and no other application data. The Sheets API scope is `https://www.googleapis.com/auth/spreadsheets.readonly`. Google Cloud access and workbook sharing are separate administrative steps; this document does not claim either has been provisioned.
+Use one dedicated identity with Viewer access only to the mobility workbook, no Drive-wide permissions, no domain-wide delegation and no other application data. The Sheets API scope is `https://www.googleapis.com/auth/spreadsheets.readonly`. Google Cloud access and workbook sharing are separate administrative steps; both steps were completed for the initial Cloud Shell test, as recorded in the live evidence.
 
 ## Authentication decision
 
@@ -23,9 +23,22 @@ References: [Google server-to-server OAuth](https://developers.google.com/identi
 4. Configure the two private settings (workbook ID and exactly one credential path) in the private staging process environment. Run `npm run check:sheets` from the exact tested checkout with locked dependencies. Output must be a redacted status summary only. Confirm successful real provider read; verify no writes and viewer sharing. Repeat check in the same process after token renewal in a later controlled integration test.
 5. If policy prevents key creation, use federation or an approved short-lived token issuer; do not broaden permissions. Stop on any schema/authentication error.
 
-No credentials or real provider calls in CI. Synthetic tests validate signing, fixed endpoints, cache and refresh, concurrent exchange, error boundaries, scope mismatch, file access and configuration. Phase 03 stays open until private identity and real runtime read are verified; OAuth for ChatGPT is a separate Phase 04.
+No credentials or real provider calls in CI. Synthetic tests validate signing, fixed endpoints, cache and refresh, concurrent exchange, error boundaries, scope mismatch, file access and configuration. Phase 03 now has a successful one-shot Cloud Shell adapter read; persistent OVH authentication is still open. OAuth for ChatGPT is a separate Phase 04.
 
 ## CI evidence · 2026-12-05
 
 - Code commit [`8e54e67`](https://github.com/Emmakex/mobility-manager/commit/8e54e67f1bdf6b489cd9192f7daece91fbae3fee).
-- [CI run 47515740514](https://github.com/Emmakex/mobility-manager/actions/runs/47515740514): locked install, typecheck and 45/45 tests passed, zero failures. Ten new tests exercise synthetic RSA signing, refresh, scope, configuration and file handling. Google token exchanges are simulated; no real service account, token or OVH deployment has been provisioned or verified.
+- [CI run 47515740514](https://github.com/Emmakex/mobility-manager/actions/runs/47515740514): locked install, typecheck and 45/45 tests passed, zero failures. Ten new tests exercise synthetic RSA signing, refresh, scope, configuration and file handling. This CI run used simulated exchanges only; see subsequent live evidence for the separately verified temporary token.
+
+## Live read evidence · 2026-12-05
+
+Owner-provided Cloud Shell output for code commit [`bc3bdd1`](https://github.com/Emmakex/mobility-manager/commit/bc3bdd114961ad5df3d45fc32542b999c259b94d) confirms:
+
+- Isolated Node.js 22.16.0 archive checksum passed; locked dependency install succeeded.
+- Dedicated service identity obtained a short-lived Sheets readonly token after two transient IAM permission-denied responses.
+- `npm run check:sheets` returned `{"ok":true,"source":"google-sheets","capacityPerTab":300,"checked":"25-tab metadata and headers; dashboard and finance; 6 bounded source tables; formula sentinels"}`.
+- Smoke script reported `MOBILITY_CRM_LIVE_READ_OK`, `NO_PERMANENT_KEYS_CREATED`, `NO_CRM_WRITES` and `TEMPORARY_IAM_PERMISSION_REMOVED`.
+- Separately verified CRM sharing metadata shows the dedicated service account has Reader access, not Writer, and no public grant was added.
+- [GitHub Actions run 47518307726](https://github.com/Emmakex/mobility-manager/actions/runs/47518307726): 48/48 tests passed, including typecheck and metadata field-mask regression tests.
+
+This validates a real one-shot read through the application adapter from Cloud Shell. It does not validate live MCP protocol calls against the real workbook, continuous renewal, OVH connectivity, gateway OAuth or production operation. No secrets, workbook IDs or actual record contents are included here. Persistent OVH credential provisioning remains open.

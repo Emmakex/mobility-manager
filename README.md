@@ -4,7 +4,7 @@
 >
 > **ES:** CRM y gestión operativa autogestionados, asistidos por IA, para transporte, compraventa e intermediación de vehículos, con interfaz MCP y aprobaciones controladas.
 
-**Status / Estado:** synthetic core lab v0.1.0 · pre-alpha · 2026-12-05. Core CI passed; no production deployment or live connector yet.
+**Status / Estado:** v0.1.0 · pre-alpha · 2026-12-05. Core CI and real one-shot Google Sheets adapter read passed; no production deployment or remote connector yet.
 
 [Public portfolio](https://github.com/Emmakex/Emmakex/blob/main/docs/PORTFOLIO.md) · [Documentation standard](https://github.com/Emmakex/Emmakex/blob/main/docs/DOCUMENTATION_STANDARD.md)
 
@@ -20,7 +20,7 @@ Target users: small transport businesses, independent vehicle traders and mixed 
 
 ## Architecture / Arquitectura
 
-The existing private Google Sheets CRM is the initial business system of record. MongoDB is proposed for durable technical state (plans, approvals, idempotency, audit), not a competing CRM. Node.js + TypeScript, official MCP SDK and an eventual Next.js UI are planned. Reuse tested patterns from Social Media Manager without sharing its credentials, databases, sessions or service identity.
+The existing private Google Sheets CRM is the initial business system of record. MongoDB is proposed for durable technical state (plans, approvals, idempotency, audit), not a competing CRM. Node.js + TypeScript and the official MCP SDK form the implemented core; an eventual Next.js UI is planned. Reuse tested patterns from Social Media Manager without sharing its credentials, databases, sessions or service identity.
 
 ## Documentation
 
@@ -47,6 +47,6 @@ npm test
 npm start
 ```
 
-The local stdio server exposes seven read/calculation tools against synthetic data. See [CI evidence](https://github.com/Emmakex/mobility-manager/actions/runs/47513358972). No production service, live CRM access, OAuth gateway, live write or production certification is claimed.
+The local stdio server exposes seven read/calculation tools against synthetic data. See [CI evidence](https://github.com/Emmakex/mobility-manager/actions/runs/47513358972). A dedicated read-only adapter successfully queried the real workbook from Cloud Shell using a temporary credential; see [live evidence](docs/sheets-reader.md). No persistent OVH access, remote MCP gateway, live write or production certification is claimed.
 
 Copyright (c) 2026 Eduardo Yauri. All rights reserved. Public repository visibility does not grant an open-source license. Do not commit credentials, private spreadsheet identifiers, personal data or production configuration.

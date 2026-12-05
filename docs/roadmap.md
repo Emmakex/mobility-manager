@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | 00 | Repository and reserved-rights notice | Complete |
 | 01 | Architecture, security, CRM contract, UX and deployment criteria | Baseline documented |
-| 02 | TypeScript core, typed MCP read/calculation tools, synthetic adapters, CI | Pending |
+| 02 | TypeScript core, typed MCP read/calculation tools, synthetic adapters, CI | Complete — synthetic lab only |
 | 03 | Read-only CRM staging, schema and formula checks | Pending |
 | 04 | OAuth gateway and independent approvals with negative tests | Pending |
 | 05 | Transport quotes, job and fleet domain | Pending |
@@ -15,4 +15,4 @@
 | 10 | Isolated OVH deployment, staged pilot and recovery | Pending |
 | 11 | Release 1.0.0, evidence, dependency/license and security review | Pending |
 
-Each gate requires evidence; mocks do not prove production readiness. No automatic live deployment or paid infrastructure expansion without approval. Validate transport, vehicle-trading, tax, consumer and privacy obligations before commercial operations. The first implementation slice is small: pure margin calculations and an authenticated read-only MCP interface against synthetic records. Do not start live external writes prematurely.
+Each gate requires evidence; mocks do not prove production readiness. No automatic live deployment or paid infrastructure expansion without approval. Validate transport, vehicle-trading, tax, consumer and privacy obligations before commercial operations. The first implementation slice is complete as a local stdio lab against synthetic records. Remote authentication and read-only real CRM integration remain separate gates. Do not start live external writes prematurely.

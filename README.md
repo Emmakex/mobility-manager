@@ -4,7 +4,7 @@
 >
 > **ES:** CRM y gestión operativa autogestionados, asistidos por IA, para transporte, compraventa e intermediación de vehículos, con interfaz MCP y aprobaciones controladas.
 
-**Status / Estado:** architecture baseline · pre-alpha · 2026-12-05. No executable release or production deployment yet.
+**Status / Estado:** synthetic core lab v0.1.0 · pre-alpha · 2026-12-05. Core CI passed; no production deployment or live connector yet.
 
 [Public portfolio](https://github.com/Emmakex/Emmakex/blob/main/docs/PORTFOLIO.md) · [Documentation standard](https://github.com/Emmakex/Emmakex/blob/main/docs/DOCUMENTATION_STANDARD.md)
 
@@ -26,6 +26,7 @@ The existing private Google Sheets CRM is the initial business system of record.
 
 - [Architecture and data ownership](docs/architecture.md)
 - [MCP tool contract](docs/mcp-contract.md)
+- [Core lab and validation evidence](docs/core-lab.md)
 - [CRM integration](docs/crm-integration.md)
 - [Premium UX and accessibility](docs/ux.md)
 - [Deployment and release gates](docs/deployment.md)
@@ -35,6 +36,15 @@ The existing private Google Sheets CRM is the initial business system of record.
 
 ## Installation and tests
 
-No executable code exists yet. Installation, test commands, supported runtime versions and integration requirements will be documented after the first tested implementation. No production service, connector, live write or certification is claimed.
+For local synthetic development with Node.js 22.16.0:
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm run typecheck
+npm test
+npm start
+```
+
+The local stdio server exposes seven read/calculation tools against synthetic data. See [CI evidence](https://github.com/Emmakex/mobility-manager/actions/runs/47513358972). No production service, live CRM access, OAuth gateway, live write or production certification is claimed.
 
 Copyright (c) 2026 Eduardo Yauri. All rights reserved. Public repository visibility does not grant an open-source license. Do not commit credentials, private spreadsheet identifiers, personal data or production configuration.

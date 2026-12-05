@@ -29,6 +29,7 @@ The existing private Google Sheets CRM is the initial business system of record.
 - [Core lab and validation evidence](docs/core-lab.md)
 - [CRM integration](docs/crm-integration.md)
 - [Google Sheets read-only adapter and staging gate](docs/sheets-reader.md)
+- [Dedicated Google identity and authentication](docs/google-auth.md)
 - [Premium UX and accessibility](docs/ux.md)
 - [Deployment and release gates](docs/deployment.md)
 - [Roadmap](docs/roadmap.md)

@@ -6,7 +6,7 @@ Checks the 25 tab names and header schema, locale/timezone, dashboard and financ
 
 ## Private staging gate (not yet executed)
 
-Create a dedicated Google identity with viewer access to this workbook only, enable Sheets API, and obtain a short-lived access token with `https://www.googleapis.com/auth/spreadsheets.readonly` via a separately approved credential flow. Scope limits the API operation, not individual tabs or workbooks; limit sharing at the identity level. The adapter does not prove token scope or mint/refresh it. Keep token in an owner-only regular file (mode 0600) outside repository, not in shell history or MCP arguments. Configure private environment variables:
+Create a dedicated Google identity with viewer access to this workbook only, enable Sheets API, and obtain a short-lived access token with `https://www.googleapis.com/auth/spreadsheets.readonly` via a separately approved credential flow. Scope limits the API operation, not individual tabs or workbooks; limit sharing at the identity level. The adapter does not prove token scope. A dedicated service-account token provider is now implemented for explicitly approved private staging; see [Google identity and activation](google-auth.md). The external token-file mode remains available. Keep token in an owner-only regular file (mode 0600) outside repository, not in shell history or MCP arguments. Configure private environment variables:
 
 - MOBILITY_CRM_WORKBOOK_ID (actual ID privately)
 - MOBILITY_CRM_TOKEN_FILE (absolute path to the owner-only file)

@@ -1,22 +1,13 @@
-import {open,constants} from "node:fs/promises";
 import {isAbsolute} from "node:path";
 import {GoogleSheetsReader} from "./google-sheets.ts";
 import {CrmReadError} from "./reader.ts";
+import {readPrivateFile} from "../auth/private-file.ts";
+import {serviceAccountToken} from "../auth/google-service-account.ts";
 
-// Local staging only: an independently provisioned short-lived read-only access token.
-// The tool never mints tokens, opens arbitrary URLs or accepts credentials from MCP arguments.
+// Local staging only. Exactly one credential mode; no implicit Application Default Credentials.
 export function privateSheetsReader(env:NodeJS.ProcessEnv=process.env){
-  const workbookId=env.MOBILITY_CRM_WORKBOOK_ID,tokenFile=env.MOBILITY_CRM_TOKEN_FILE;
-  if(!workbookId||!tokenFile||!isAbsolute(tokenFile))throw new CrmReadError("INVALID_CONFIGURATION");
-  return new GoogleSheetsReader({workbookId,token:async()=>{
-    try{
-      const handle=await open(tokenFile,constants.O_RDONLY|constants.O_NOFOLLOW);
-      try{
-        const stat=await handle.stat();
-        if(!stat.isFile()||(stat.mode&0o077)!==0||stat.size>8192||stat.size<20||
-          (typeof process.getuid==="function"&&stat.uid!==process.getuid()))throw new CrmReadError("INVALID_CREDENTIAL");
-        return (await handle.readFile("utf8")).trim();
-      }finally{await handle.close();}
-    }catch{throw new CrmReadError("INVALID_CREDENTIAL");}
-  }});
+  const workbookId=env.MOBILITY_CRM_WORKBOOK_ID,tokenFile=env.MOBILITY_CRM_TOKEN_FILE,keyFile=env.MOBILITY_CRM_SERVICE_ACCOUNT_FILE;
+  if(!workbookId||Boolean(tokenFile)===Boolean(keyFile)||!isAbsolute((tokenFile??keyFile)!))throw new CrmReadError("INVALID_CONFIGURATION");
+  const token=keyFile?serviceAccountToken({load:()=>readPrivateFile(keyFile,32768)}):async()=>(await readPrivateFile(tokenFile!,8192)).trim();
+  return new GoogleSheetsReader({workbookId,token});
 }

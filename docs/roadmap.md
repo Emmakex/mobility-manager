@@ -5,7 +5,7 @@
 | 00 | Repository and reserved-rights notice | Complete |
 | 01 | Architecture, security, CRM contract, UX and deployment criteria | Baseline documented |
 | 02 | TypeScript core, typed MCP read/calculation tools, synthetic adapters, CI | Complete — synthetic lab only |
-| 03 | Read-only CRM staging, schema and formula checks | Cloud Shell live adapter read passed; persistent OVH identity and renewal pending |
+| 03 | Read-only CRM staging, schema and formula checks | Cloud Shell live read passed; federation exchange adapter implemented; issuer, live OVH renewal pending |
 | 04 | OAuth gateway and independent approvals with negative tests | Pending |
 | 05 | Transport quotes, job and fleet domain | Pending |
 | 06 | Automotive appraisal, inventory, brokerage, sales | Pending |

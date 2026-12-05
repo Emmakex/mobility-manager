@@ -24,3 +24,8 @@ References: [Google server-to-server OAuth](https://developers.google.com/identi
 5. If policy prevents key creation, use federation or an approved short-lived token issuer; do not broaden permissions. Stop on any schema/authentication error.
 
 No credentials or real provider calls in CI. Synthetic tests validate signing, fixed endpoints, cache and refresh, concurrent exchange, error boundaries, scope mismatch, file access and configuration. Phase 03 stays open until private identity and real runtime read are verified; OAuth for ChatGPT is a separate Phase 04.
+
+## CI evidence · 2026-12-05
+
+- Code commit [`8e54e67`](https://github.com/Emmakex/mobility-manager/commit/8e54e67f1bdf6b489cd9192f7daece91fbae3fee).
+- [CI run 47515740514](https://github.com/Emmakex/mobility-manager/actions/runs/47515740514): locked install, typecheck and 45/45 tests passed, zero failures. Ten new tests exercise synthetic RSA signing, refresh, scope, configuration and file handling. Google token exchanges are simulated; no real service account, token or OVH deployment has been provisioned or verified.

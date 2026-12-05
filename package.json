@@ -10,7 +10,9 @@
   "scripts": {
     "start": "node --experimental-strip-types src/mcp/stdio.ts",
     "test": "node --experimental-strip-types --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "start:sheets": "node --experimental-strip-types src/mcp/sheets-stdio.ts",
+    "check:sheets": "node --experimental-strip-types scripts/check-sheets.ts"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

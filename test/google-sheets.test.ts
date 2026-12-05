@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {GoogleSheetsReader} from "../src/crm/google-sheets.ts";
+import {CrmReadError} from "../src/crm/reader.ts";
+import {HEADERS,TAB_NAMES,DASHBOARD_LABELS} from "../src/crm/schema.ts";
+import {privateSheetsReader} from "../src/crm/private-config.ts";
+const workbookId="synthetic_fixture_workbook_00000000";
+const token="synthetic_token_not_a_credential";
+type Options={duplicate?:boolean;overflow?:boolean;badHeader?:boolean;orphan?:boolean;formulaMissing?:boolean;badAmount?:boolean;denied?:boolean;badRange?:boolean;badLocale?:boolean;expanded?:boolean;missingId?:boolean;badEnum?:boolean};
+function mock(options:Options={}){
+  const calls:URL[]=[];
+  const fetcher:typeof fetch=async(input,init)=>{
+    const u=new URL(String(input));calls.push(u);
+    assert.equal(u.origin,"https://sheets.googleapis.com");assert.equal(init?.method,"GET");assert.equal(init?.redirect,"error");
+    assert.equal(new Headers(init?.headers).get("authorization"),"Bearer "+token);
+    if(options.denied)return new Response("private response must not leak",{status:403});
+    if(!u.pathname.endsWith("/values:batchGet"))return Response.json({spreadsheetId:workbookId,properties:{locale:options.badLocale?"en_US":"es_ES",timeZone:"Europe/Madrid"},sheets:TAB_NAMES.map(title=>({properties:{title,sheetType:"GRID",gridProperties:{rowCount:title==="Inicio"||title==="Rentabilidad"?50:options.expanded&&title==="Clientes"?1001:1000,columnCount:26}}}))});
+    const ranges=u.searchParams.getAll("ranges");
+    return Response.json({spreadsheetId:workbookId,valueRanges:ranges.map((range,i)=>{
+      const tab=range.split("!")[0].replace(/'/g,"");
+      let values:(string|number|null)[][]=[];
+      if(u.searchParams.get("valueRenderOption")==="FORMULA")values=[[options.formulaMissing?"":"=IF(A2=\"\",\"\",1)"]];
+      else if(tab==="Dashboard")values=[["Indicador","Transportes","Automoción","Total"],...DASHBOARD_LABELS.map((l,i)=>[l,i===8?10000:0,i===8?null:0,i===8?10000:0])];
+      else if(tab==="Inicio")values=[["REGLA OPERATIVA","CRM"]];
+      else{
+        values=[[...HEADERS[tab]]];
+        if(tab==="Clientes"){values.push([options.missingId?"":"DEMO-1","Empresa de prueba","Empresa","Ambas","","","","Cualificado"]);if(options.duplicate)values.push([...values[1]]);if(options.overflow){while(values.length<301)values.push([]);values.push(["DEMO-2","Overflow"]);}if(options.badHeader)values[0][0]="Changed";}
+        if(tab==="Oportunidades")values.push(["OP-1",options.orphan?"NOPE":"DEMO-1","Transportes","Servicio",options.badEnum?"Wrong":"Identificada",options.badAmount?"1.234,56":12.34]);
+        if(tab==="Vehículos en venta")values.push(["STK-1","Furgoneta","","","","","","","","","",9500,"Disponible"]);
+        if(tab==="Rentabilidad")for(const l of ["Transportes","Automoción","Común","TOTAL"])values.push([l,0,0,0,0,0]);
+      }
+      return {range:options.badRange&&i===0?"Other!A1:B1":range,majorDimension:"ROWS",values};
+    })});
+  };
+  return {reader:new GoogleSheetsReader({workbookId,token:async()=>token,fetcher}),calls};
+}
+const rejected=(options:Options,code:string)=>assert.rejects(()=>mock(options).reader.dashboard(),(e:unknown)=>e instanceof CrmReadError&&e.code===code&&!e.message.includes(token));
+test("real reader contract with synthetic HTTP responses",async()=>{const {reader,calls}=mock();const d=await reader.dashboard();assert.equal(d.source,"google-sheets");assert.equal(d.inventoryCount,1);assert.equal(d.capacityPerTab,300);assert.equal(calls.length,3);assert.ok(calls[1].searchParams.getAll("ranges").length===25);assert.equal(calls[2].searchParams.get("valueRenderOption"),"FORMULA");});
+test("shared clients match both lines, private fields omitted",async()=>{const r=await mock().reader.listClients({offset:0,limit:10},"Automoción");assert.equal(r.total,1);assert.deepEqual(Object.keys(r.rows[0]),["id","name","line","state"]);});
+test("numeric cents and inventory projection",async()=>{const reader=mock().reader;assert.equal((await reader.listOpportunities({offset:0,limit:10})).rows[0].expectedCents,1234);assert.equal((await reader.listInventory({offset:0,limit:10})).rows[0].askingCents,950000);});
+test("duplicate IDs fail closed",()=>rejected({duplicate:true},"DUPLICATE_ID"));
+test("missing ID fails closed",()=>rejected({missingId:true},"MISSING_FIELD"));
+test("capacity overflow fails closed",()=>rejected({overflow:true},"CAPACITY_REVIEW_REQUIRED"));
+test("schema change fails closed",()=>rejected({badHeader:true},"SCHEMA_MISMATCH"));
+test("orphan client reference fails closed",()=>rejected({orphan:true},"ORPHAN_REFERENCE"));
+test("invalid enum fails closed",()=>rejected({badEnum:true},"INVALID_ENUM"));
+test("localized strings cannot silently become amounts",()=>rejected({badAmount:true},"INVALID_AMOUNT"));
+test("missing formula sentinel fails closed",()=>rejected({formulaMissing:true},"FORMULA_MISSING"));
+test("provider denial is sanitized",()=>rejected({denied:true},"ACCESS_DENIED"));
+test("mismatched range fails closed",()=>rejected({badRange:true},"RANGE_MISMATCH"));
+test("unexpected locale fails closed",()=>rejected({badLocale:true},"SCHEMA_MISMATCH"));
+test("expanded source grid requires review",()=>rejected({expanded:true},"CAPACITY_REVIEW_REQUIRED"));
+test("private configuration must be explicit",()=>{assert.throws(()=>privateSheetsReader({}),CrmReadError);assert.throws(()=>new GoogleSheetsReader({workbookId:"../escape",token:async()=>token}),CrmReadError);});

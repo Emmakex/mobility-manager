@@ -5,7 +5,7 @@
 | 00 | Repository and reserved-rights notice | Complete |
 | 01 | Architecture, security, CRM contract, UX and deployment criteria | Baseline documented |
 | 02 | TypeScript core, typed MCP read/calculation tools, synthetic adapters, CI | Complete — synthetic lab only |
-| 03 | Read-only CRM staging, schema and formula checks | Pending |
+| 03 | Read-only CRM staging, schema and formula checks | Adapter implemented; live runtime gate pending |
 | 04 | OAuth gateway and independent approvals with negative tests | Pending |
 | 05 | Transport quotes, job and fleet domain | Pending |
 | 06 | Automotive appraisal, inventory, brokerage, sales | Pending |

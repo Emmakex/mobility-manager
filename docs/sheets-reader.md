@@ -1,0 +1,18 @@
+# Phase 03A — Google Sheets read-only adapter
+
+Uses Google Sheets REST v4 GET metadata and GET values:batchGet (UNFORMATTED_VALUE, FORMULA) against one privately configured workbook. Official API: https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/batchGet . No write method, public listener, automatic fallback to synthetic data or generic URL/query tool. Existing synthetic stdio remains the default.
+
+Checks the 25 tab names and header schema, locale/timezone, dashboard and financial rows, bounded source tables (clients, opportunities, inventory, transport operations, vehicle sales, ledger), stable IDs, duplicates, orphan opportunity references, selected enum/amount values and formula presence at rows 2/301 in six calculated tables. It does not certify every formula, every row in all 25 tabs, all dropdowns, business consistency or a transactionally consistent snapshot. The six queried record tabs must fit the current 300-record calculation boundary; any occupied overflow row or grid above 1000 rows requires reviewed expansion. The public adapter never emits contact details, VINs, addresses, tokens or workbook identifiers. Client names are only returned through scoped local access; protect the process and records.
+
+## Private staging gate (not yet executed)
+
+Create a dedicated Google identity with viewer access to this workbook only, enable Sheets API, and obtain a short-lived access token with `https://www.googleapis.com/auth/spreadsheets.readonly` via a separately approved credential flow. Scope limits the API operation, not individual tabs or workbooks; limit sharing at the identity level. The adapter does not prove token scope or mint/refresh it. Keep token in an owner-only regular file (mode 0600) outside repository, not in shell history or MCP arguments. Configure private environment variables:
+
+- MOBILITY_CRM_WORKBOOK_ID (actual ID privately)
+- MOBILITY_CRM_TOKEN_FILE (absolute path to the owner-only file)
+
+Run `npm ci --ignore-scripts --no-audit --no-fund` then `npm run check:sheets` from private staging; output is status only. After success, `npm run start:sheets` starts local stdio with the read-only reader. No HTTP exposure or forwarding to untrusted clients until OAuth and per-tool authorization are implemented. No live data or credential in CI.
+
+## Evidence boundary
+
+The connected Google Sheets integration independently inspected all 25 real tabs and headers, dashboard, profitability and selected formula endpoints on 2026-12-05, in read-only mode. This is separate from the new runtime's access; the dedicated credential and genuine end-to-end runtime read are pending. CI uses synthetic HTTP responses and actual SDK tests. Do not label the full Phase 03 complete before real staging evidence.

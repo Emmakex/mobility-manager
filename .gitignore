@@ -1,0 +1,22 @@
+# Local dependencies and build output
+node_modules/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+# Secrets and private runtime data
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+token*.json
+secrets/
+private/
+data/
+backups/
+*.log
+.DS_Store

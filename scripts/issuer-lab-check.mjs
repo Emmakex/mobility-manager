@@ -1,4 +1,4 @@
-import {readFileSync} from "node:fs";
+import {readFileSync,writeFileSync,existsSync} from "node:fs";
 import {request} from "node:https";
 import {createPublicKey,verify} from "node:crypto";
 const dir=process.env.WORK;
@@ -73,6 +73,20 @@ try{
   requireTrue((wrong.status===400||wrong.status===401)&&!wrong.body.access_token);
   const password=await call(tokenPath,{method:"POST",form:{grant_type:"password",client_id:c.clientId,client_secret:c.clientSecret,username:"unused",password:"unused"}});
   requireTrue((password.status===400||password.status===401)&&!password.body.access_token);
+  if(process.env.MOBILITY_EXPORT_PUBLIC==="1"){
+    stage="PUBLIC_IDENTITY_EXPORT";
+    const keys=jwks.body.keys.filter(k=>k.kty==="RSA"&&k.use==="sig"&&k.alg==="RS256").map(k=>({kty:k.kty,use:k.use,alg:k.alg,kid:k.kid,n:k.n,e:k.e}));
+    requireTrue(keys.length>0&&keys.length<=8&&keys.every(k=>typeof k.kid==="string"&&typeof k.n==="string"&&typeof k.e==="string"));
+    const publicIdentity={issuer:c.issuer,audience:c.audience,subject:expectedSubject,clientId:c.clientId,jwks:{keys:keys.sort((a,b)=>a.kid.localeCompare(b.kid))}};
+    const path=dir+"/public-identity.json";
+    if(existsSync(path)){
+      requireTrue(JSON.stringify(JSON.parse(readFileSync(path,"utf8")))===JSON.stringify(publicIdentity));
+      console.log("MOBILITY_IDENTITY_AND_KEYS_STABLE");
+    }else{
+      writeFileSync(path,JSON.stringify(publicIdentity,null,2)+"\n",{flag:"wx",mode:0o600});
+      console.log("MOBILITY_PUBLIC_IDENTITY_EXPORTED");
+    }
+  }
   console.log("MOBILITY_ISSUER_LAB_OK");
   console.log("TLS_JWKS_SIGNATURE_SUBJECT_AUDIENCE_OK");
   console.log("INVALID_CREDENTIALS_AND_PASSWORD_GRANT_REJECTED");

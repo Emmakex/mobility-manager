@@ -32,3 +32,26 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: bash scripts/issuer-lab.sh
+  private-identity-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: bash -n scripts/identity-private.sh
+      - run: bash scripts/identity-private.sh install
+      - name: Recreate containers and verify persistent identity
+        run: |
+          export MOBILITY_IDENTITY_DIR="$HOME/.mobility-identity-staging"
+          docker compose -p mobility-identity-staging -f deploy/identity/compose.yml down
+          docker compose -p mobility-identity-staging -f deploy/identity/compose.yml up -d
+          bash scripts/identity-private.sh check
+      - name: Clean disposable CI stack
+        if: always()
+        run: |
+          export MOBILITY_IDENTITY_DIR="$HOME/.mobility-identity-staging"
+          docker compose -p mobility-identity-staging -f deploy/identity/compose.yml down --volumes

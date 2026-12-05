@@ -1,0 +1,50 @@
+# Private Mobility staging only. No public ingress or shared product resources.
+services:
+  postgres:
+    image: postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    env_file: ${MOBILITY_IDENTITY_DIR:?private directory required}/postgres.env
+    volumes:
+      - identity-db:/var/lib/postgresql/data
+    networks: [identity]
+    mem_limit: 512m
+    cpus: 1
+    restart: "no"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mobilityidentity -d mobilityidentity"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    logging: &logs
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    env_file: ${MOBILITY_IDENTITY_DIR:?private directory required}/keycloak.env
+    command:
+      - start
+      - --import-realm
+      - --db=postgres
+      - --db-url-host=postgres
+      - --db-url-database=mobilityidentity
+      - --db-username=mobilityidentity
+      - --cache=local
+      - --hostname=https://mobility-issuer.kairoseth.com
+      - --http-enabled=false
+      - --https-certificate-file=/lab/tls.crt
+      - --https-certificate-key-file=/lab/tls.key
+    depends_on:
+      postgres: {condition: service_healthy}
+    ports: ["127.0.0.1:18446:8443"]
+    volumes:
+      - ${MOBILITY_IDENTITY_DIR}/realm.json:/opt/keycloak/data/import/realm.json:ro
+      - ${MOBILITY_IDENTITY_DIR}/tls.crt:/lab/tls.crt:ro
+      - ${MOBILITY_IDENTITY_DIR}/tls.key:/lab/tls.key:ro
+    networks: [identity]
+    mem_limit: 2048m
+    cpus: 2
+    restart: "no"
+    logging: *logs
+networks:
+  identity: {}
+volumes:
+  identity-db: {}

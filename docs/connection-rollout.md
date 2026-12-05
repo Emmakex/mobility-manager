@@ -1,0 +1,23 @@
+# Phase 04D — controlled private connection rollout
+
+## Accepted baseline
+
+83 automated tests and four CI jobs passed at 1d96bba. The original OVH workload realm, PostgreSQL, health supervisor and TLS maintenance are already operational. The persistent dual-realm experiment passed on hosted CI only. No live realm, new public route, owner login or ChatGPT connection is implied.
+
+## Read-only host preflight
+
+Check exact existing Compose project and service labels, single running database and issuer, expected pinned images, current loopback 18446 binding, absence of PostgreSQL host bindings, restart policies, healthy database, enabled active health service and timer, current TLS validity and matching supervisor trust, known certified encrypted backup checksum and realm counts (one workload and zero connection). Inspect only specific fields, never Docker environment or private configuration. Use the existing owner terminal, isolated Node release when needed, and the current TLS lock to avoid overlapping renewal. Reserve a candidate gateway loopback port 18083 only if the host check reports it free; this is a proposal, not a reservation. Confirm the current domain resolves without claiming HTTPS is configured. No service restart, realm import, credential generation, SQL write, or public configuration change during preflight. Evidence is point-in-time and must be rechecked immediately before mutation.
+
+## Controlled import gate
+
+Obtain the exact connector-specific callback from the owner's actual ChatGPT OAuth setup; do not copy the SMM callback, use a wildcard or assume a generic callback. Generate the private configuration with the tested offline generator only after callback validation. Owner enrollment must be private, with MFA and a recovery path before exposing an authentication surface. Keep generated owner/RP/resource secrets independently protected. Keep the existing workload realm and keys, dedicated DB volume and runtime credentials unchanged.
+
+Create and verify an up-to-date encrypted recovery snapshot before modification. Use the same TLS lock as maintenance and a controlled maintenance window; explicitly coordinate the timer and health supervisor. Prepare a reviewed persistent production overlay (not the CI-only manifest), pin the image, preserve boot policy and existing TLS mounts, enable resource indicators and import only the missing connection realm. Recreate only the verified Keycloak service, not PostgreSQL or other projects. Check workload identity and fresh real CRM health after recreation, and verify connection issuer/keys and exact subject. A failed import must not delete existing realms or volumes; stop public exposure and recover using the reviewed rollback plan. Removing an overlay alone does not remove a persisted realm. The old workload-only backup procedure must be extended to include the new private connection package and verify recovery of both identities before this stage is considered recoverable.
+
+## Gateway deployment gates
+
+Begin with an authenticated status-only profile, then allow the seven reviewed read/calculation tools, and only then wire the existing read-only CRM adapter after local acceptance. The future gateway must bind to loopback and use a dedicated service identity, explicit owner mapping, strict authorization on every request and no secrets in logs. It must not receive the workload admin configuration, Docker socket or unrelated product credentials. The public TLS proxy must allow only the approved realm's browser/OAuth routes and MCP metadata/endpoint; keep admin, private workload realm and introspection off the public route. Validate actual public issuer, exact callback, PKCE, refresh/revocation, tool metadata compatibility, unauthorized requests, origin/host checks and TLS. No live writes. Independent approvals remain a later gate.
+
+Trust rotation is a required integration point: the private issuer's local transport certificate renews every 30 days through the existing timer. A separate gateway must obtain only the current public CA/trust certificate via a reviewed least-privilege mechanism and reload it without receiving the workload credentials; ensure rotation rollback covers the new gateway and revalidate real access. A static CA copy without renewal coordination is not acceptable. Do not expand sudo permissions or expose introspection as a workaround.
+
+No live import or public deployment authorized by this document. Pending: current host preflight, actual callback, production overlay and rollback certification, dual-realm backup, gateway runtime, secure enrollment, explicit deployment approval and actual connector acceptance. Remaining phase 03 lifecycle follow-up stays visible.

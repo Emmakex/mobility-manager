@@ -1,0 +1,17 @@
+# Phase 04A — synthetic protected MCP resource
+
+This slice deliberately separates the future user-facing authorization realm/client from the private Google workload issuer. It reuses the tested architectural pattern from Social Media Manager, never its credentials, sessions, deployment or business records. The future public resource is planned as https://mobility.kairoseth.com/mcp; the proposed dedicated interactive client is mobility-chatgpt. Actual issuer, callback, registration mode, resource binding and route deployment are not yet provisioned.
+
+The policy accepts only an authenticated introspection result with active=true, exact configured issuer, exact single-resource audience, owner subject and client_id, explicit future expiry, optional nbf not in the future, and exactly mobility:read. This narrow synthetic profile is a local acceptance constraint, not a claim that every issuer returns these fields. A future real provider must satisfy the reviewed adapter contract; do not broaden audience/subject checks to accommodate an incompatible provider. The Google workload realm is forbidden as the gateway issuer. No access token forwarded to Google. The returned actor/workspace are server-side configured, not selected by input. Only the seven existing read/pure calculation tools are allowlisted; no apply, plan, approval, write, purchase, mail or payment.
+
+The introspection adapter performs one bounded HTTPS POST per verification using confidential server credentials, fixed endpoint, no redirects, 3s timeout, 32 KiB response limit and sanitized failure. It is tested against synthetic HTTP responses only; real provider authentication, resource/audience binding, revocation behavior, token lifetime and refresh need separate evidence. Missing/invalid token returns 401 with RFC 9728 resource metadata challenge, insufficient scope returns 403, provider failure returns 503. No token cache.
+
+The stateless official SDK HTTP lab only listens on 127.0.0.1 on an ephemeral port. It has no live CRM constructor option, no public TLS, no production entry point. All accepted RPC calls including initialize and list require authorization in this profile. Browser origins, unknown hosts, batches, unsupported methods and write tools are rejected. Only seven synthetic tools are exposed. A real SDK client test verifies authenticated list/call, then revocation simulated at the next request. The mock introspector is not an OAuth server; no real user, bearer credentials or connector installation is implemented. Before public ingress, review current ChatGPT tool discovery mode and tool securitySchemes/_meta auth challenge requirements, implement actual code+PKCE S256 with a dedicated issuer/client, exact redirect, metadata and real token introspection, negative integration tests, isolated OS process, public TLS routing, and explicit owner acceptance. Independent write approvals remain a separate future gate.
+
+References reviewed 2026-12-05:
+- https://developers.openai.com/plugins/build/auth
+- https://modelcontextprotocol.io/specification/latest/basic/authorization
+- https://www.rfc-editor.org/rfc/rfc9728
+- https://www.rfc-editor.org/rfc/rfc7662
+
+No new dependency, production listener, secret or cloud permission. CI pending. Phase 03 operational follow-up remains open (first scheduled TLS renewal, backup scheduling, signing key rotation/revocation, expired TLS recovery, complete host replacement).

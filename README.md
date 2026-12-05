@@ -4,7 +4,7 @@
 >
 > **ES:** CRM y gestión operativa autogestionados, asistidos por IA, para transporte, compraventa e intermediación de vehículos, con interfaz MCP y aprobaciones controladas.
 
-**Status / Estado:** v0.1.0 · pre-alpha · 2026-12-05. 70 automated tests passed; real federated CRM reads and post-expiry token renewal through local MCP on OVH passed. Private health service, controlled recovery, boot enablement and manual TLS rollover and initial TLS timer check validated on OVH; encrypted identity archive, isolated PostgreSQL restore and full issuer recovery validated on OVH (actual host reboot and off-host retention pending); no persistent MCP listener, production deployment or remote connector yet.
+**Status / Estado:** v0.1.0 · pre-alpha · 2026-12-05. 70 automated tests passed; real federated CRM reads and post-expiry token renewal through local MCP on OVH passed. Private health service, controlled recovery, boot enablement and manual TLS rollover and initial TLS timer check validated on OVH; encrypted identity archive, isolated PostgreSQL restore and full issuer recovery validated on OVH and off-host encrypted copy verified (actual host reboot pending); synthetic protected HTTP gateway under CI; no persistent MCP listener, production deployment or remote connector yet.
 
 [Public portfolio](https://github.com/Emmakex/Emmakex/blob/main/docs/PORTFOLIO.md) · [Documentation standard](https://github.com/Emmakex/Emmakex/blob/main/docs/DOCUMENTATION_STANDARD.md)
 
@@ -26,6 +26,7 @@ The existing private Google Sheets CRM is the initial business system of record.
 
 - [Architecture and data ownership](docs/architecture.md)
 - [MCP tool contract](docs/mcp-contract.md)
+- [OAuth protected-resource lab](docs/oauth-resource.md)
 - [Core lab and validation evidence](docs/core-lab.md)
 - [CRM integration](docs/crm-integration.md)
 - [Google Sheets read-only adapter and staging gate](docs/sheets-reader.md)

@@ -5,8 +5,8 @@
 | 00 | Repository and reserved-rights notice | Complete |
 | 01 | Architecture, security, CRM contract, UX and deployment criteria | Baseline documented |
 | 02 | TypeScript core, typed MCP read/calculation tools, synthetic adapters, CI | Complete — synthetic lab only |
-| 03 | Read-only CRM staging, schema and formula checks | Cloud Shell live read passed; private OVH issuer installed; Google WIF configured; real OVH MCP read and token renewal passed; isolated workload credential read passed; private health service installed; live recovery passed; boot configuration enabled and live health passed; live TLS rollover passed; TLS timer installed and initial check passed; encrypted local backup and isolated PostgreSQL restore passed; full isolated issuer recovery from actual encrypted backup passed; first unattended TLS renewal, off-host retention and remaining credential lifecycle pending |
-| 04 | OAuth gateway and independent approvals with negative tests | Pending |
+| 03 | Read-only CRM staging, schema and formula checks | Cloud Shell live read passed; private OVH issuer installed; Google WIF configured; real OVH MCP read and token renewal passed; isolated workload credential read passed; private health service installed; live recovery passed; boot configuration enabled and live health passed; live TLS rollover passed; TLS timer installed and initial check passed; encrypted local backup and isolated PostgreSQL restore passed; full isolated issuer recovery from actual encrypted backup passed; off-host encrypted copy verified; first unattended TLS renewal, scheduled backups and remaining credential lifecycle pending |
+| 04 | OAuth gateway and independent approvals with negative tests | 04A synthetic protected-resource and loopback HTTP lab implemented; CI and actual issuer integration pending |
 | 05 | Transport quotes, job and fleet domain | Pending |
 | 06 | Automotive appraisal, inventory, brokerage, sales | Pending |
 | 07 | Financial reporting, reconciliation, reviewed CRM writes | Pending |

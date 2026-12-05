@@ -21,7 +21,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: node --test test/private-db-port.test.mjs
-      - run: bash -n scripts/ovh-preflight.sh && bash -n scripts/cloud-shell-smoke.sh && bash -n scripts/issuer-lab.sh && bash -n scripts/google-wif-provision.sh && bash -n scripts/install-private-runtime.sh && bash -n scripts/check-private-recovery.sh
+      - run: bash -n scripts/ovh-preflight.sh && bash -n scripts/cloud-shell-smoke.sh && bash -n scripts/issuer-lab.sh && bash -n scripts/google-wif-provision.sh && bash -n scripts/install-private-runtime.sh && bash -n scripts/check-private-recovery.sh && bash -n scripts/enable-private-boot.sh
   issuer-lab:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -45,6 +45,10 @@ jobs:
           node-version: '22.16.0'
       - run: bash -n scripts/identity-private.sh
       - run: bash scripts/identity-private.sh install
+      - name: Validate opt-in boot override
+        run: |
+          export MOBILITY_IDENTITY_DIR="$HOME/.mobility-identity-staging"
+          docker compose -p mobility-identity-staging -f deploy/identity/compose.yml -f deploy/identity/compose.boot.yml config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin); assert all(c["services"][s]["restart"]=="unless-stopped" for s in ["postgres","keycloak"]); assert not c["services"]["postgres"].get("ports"); print("MOBILITY_BOOT_OVERRIDE_OK")'
       - name: Recreate containers and verify persistent identity
         run: |
           export MOBILITY_IDENTITY_DIR="$HOME/.mobility-identity-staging"

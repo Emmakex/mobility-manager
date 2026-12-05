@@ -1,0 +1,6 @@
+# Explicit post-recovery boot policy. Use with compose.yml only after owner acceptance.
+services:
+  postgres:
+    restart: unless-stopped
+  keycloak:
+    restart: unless-stopped

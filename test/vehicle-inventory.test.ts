@@ -38,7 +38,8 @@ test("flags budget excess and rejects invalid capital or future records",()=>{
  assert.throws(()=>summarizeInventory([],"2026-12-06",-1,30),RangeError);
 });
 test("rejects mode mixing, missing buyer and direct sale without reservation",()=>{
- assert.throws(()=>report([{...broker,purchaseCents:100}]),RangeError);
+ const invalidMixedMode={...broker,purchaseCents:100};
+ assert.throws(()=>report([invalidMixedMode]),RangeError);
  assert.throws(()=>report([{...own,status:"reserved"}]),RangeError);
  assert.throws(()=>proposeStockTransition(own,{kind:"record-sold",on:"2026-12-06",expectedRevision:0}));
  assert.throws(()=>proposeStockTransition(own,{kind:"reserve",buyerId:"CLI-001",on:"2026-10-31",expectedRevision:0}));

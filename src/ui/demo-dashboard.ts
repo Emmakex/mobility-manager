@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Local synthetic UI: no credentials, live adapter, mutations or remote deployment.
-import {dashboard,listInventory} from "../crm/synthetic.ts";
+import {dashboard} from "../crm/synthetic.ts";
 import {executiveScenarios} from "./demo-executive.ts";
 import {demoCommercial} from "./demo-commercial.ts";
 import {demoTransport} from "./demo-transport.ts";
 import {calculatorFields} from "./transport-calculator.ts";
 import {demoFleet} from "./demo-fleet.ts";
+import {demoInventory} from "./demo-inventory.ts";
 const sections=[
  {path:"/",name:"Resumen",group:"Dirección",mark:"01"},
  {path:"/clientes",name:"Clientes",group:"Comercial",mark:"02"},
@@ -112,6 +113,26 @@ function fleetView(){
  table("Intervenciones ficticias",["Referencia","Fecha","Categoría","Estado","Importe"],d.records.map(x=>[x.id,x.on,cats[x.category],x.status==="completed"?"Completado":"Planificado",amount(x.costCents)]))+
  '<p class="muted">Los importes desconocidos no se sustituyen por cero. No hay reservas, modificaciones del odómetro ni recordatorios reales habilitados.</p><a href="/transportes">Consultar costes y presupuestos de transporte</a></section>';
 }
+function inventoryView(){
+ const d=demoInventory(),i=d.inventory,a=d.appraisal,m=d.matching;
+ const amount=(n:number|null)=>n===null?"No disponible":euro(n);
+ const mode=(x:string)=>x==="owned"?"Propio":"Intermediación";
+ return '<p class="intro">Compraventa e intermediación: cuatro ejemplos ficticios. No son ofertas, tasaciones de mercado ni autorizaciones de compra o venta.</p>'+
+ '<section aria-labelledby="stock"><h2 id="stock">A · Inventario y capital comprometido</h2><p class="muted">Muestra del 6 de diciembre de 2026. Límite de capital de ejemplo de 10.000 €; independiente de la flota operativa y la tesorería.</p><div class="metrics">'+
+ metric("Capital en vehículos propios",euro(i.ownedCapitalCents),"Compra y costes directos")+metric("Costes de intermediación",euro(i.brokerageIncurredCostCents),"Sin compra de vehículo ajeno")+metric("Capital utilizado",euro(i.capitalUsedCents),"No es saldo bancario")+metric("Margen de capital disponible",euro(i.capitalHeadroomCents),"Respecto al límite de ejemplo")+'</div>'+
+ table("Vehículos ficticios en inventario",["Referencia","Modalidad","Estado","Precio objetivo sin IVA","Antigüedad"],d.stock.map(s=>[s.id,mode(s.mode),"En oferta (muestra)",euro(s.targetNetPriceCents),i.agingStockIds.includes(s.id)?"Revisar: 30 días o más":"Menos de 30 días"]))+
+ '<div class="metrics">'+metric("Precio objetivo de stock propio",euro(i.ownedTargetSaleCents),"No es facturación")+metric("Comisión estimada",euro(i.estimatedBrokerageFeeCents),"No incluye el precio del vehículo ajeno")+'</div></section>'+
+ '<section aria-labelledby="appraisal"><h2 id="appraisal">B · Valoración de compra</h2><p class="muted">Tres precios comparables inventados, ajustados; descuento de venta del 5 %, margen objetivo del 15 % y 30 días de almacenamiento. Sin consulta de mercado.</p><div class="metrics">'+
+ metric("Coste total previsto",euro(a.cost.totalCents),"Incluye reserva y almacenamiento")+metric("Compra máxima central",amount(a.maximumPurchaseCents),"Según margen y capital")+metric("Compra máxima conservadora",amount(a.conservativeMaximumPurchaseCents),"Escenario bajo")+metric("Política conservadora",a.meetsConservativeAndCapital?"Cumple":"Requiere revisión","No autoriza una compra")+'</div>'+
+ table("Comparables ficticios",["Referencia","Fecha","Precio solicitado","Ajuste"],d.appraisalInput.comparables.map(c=>[c.id,c.observedOn,euro(c.askingPriceCents),euro(c.adjustmentCents)]))+
+ table("Escenarios de venta estimada",["Escenario","Venta neta","Contribución económica","Margen objetivo"],([["Bajo",a.scenarios.low],["Central",a.scenarios.central],["Alto",a.scenarios.high]] as const).map(([label,s])=>[label,euro(s.expectedNetSaleCents),euro(s.economicContributionCents),s.meetsTarget?"Cumple":"No cumple"]))+'</section>'+
+ '<section aria-labelledby="buyer"><h2 id="buyer">C · Búsqueda para comprador</h2><p class="muted">Demanda ficticia: furgoneta diésel, desde 2016, hasta 180.000 km, mínimo 800 kg de carga útil y presupuesto total de '+e(euro(d.demand.maximumBuyerPriceCents))+'. No se contacta a nadie.</p><div class="metrics">'+metric("Coincidencias",String(m.totalMatches),"Requieren revisión")+metric("Precio total desconocido",String(m.excluded.priceUnknown),"Excluido de las sugerencias")+'</div>'+
+ table("Candidatos de ejemplo",["Referencia","Modalidad","Precio total supuesto","Carga útil supuesta"],d.candidates.map(c=>[c.stock.id,mode(c.stock.mode),amount(c.verifiedTotalBuyerPriceCents),String(c.verifiedPayloadKg??"No disponible")+(c.verifiedPayloadKg===null?"":" kg")]))+
+ table("Coincidencias según requisitos",["Referencia","Precio total supuesto","Margen de presupuesto"],m.matches.map(x=>[x.stockId,euro(x.buyerPriceCents),euro(x.budgetHeadroomCents)]))+'</section>'+
+ '<section aria-labelledby="sale"><h2 id="sale">D · Propuestas de cierre</h2><p class="muted">Dos cierres hipotéticos independientes del inventario mostrado. Importes tributarios supuestos como entradas del ejemplo, no determinación fiscal. Sin ventas ni cobros reales.</p>'+
+ table("Resultado ilustrativo de cierre",["Modalidad","Ingreso empresarial sin IVA","Contribución estimada","Pendiente de cobro"],d.sales.map((s,n)=>[n===0?"Propio":"Intermediación",euro(s.companyRevenueCents),euro(s.estimatedContributionCents),euro(s.receivable.outstandingCents)]))+
+ '<p class="muted">La comisión no es el precio del vehículo de terceros. La contribución no es beneficio neto fiscal. Ninguna propuesta modifica el stock ni genera facturas o pagos.</p><a href="/finanzas">Consultar ejemplos financieros independientes</a></section>';
+}
 function content(path:DemoPath){
  if(path==="/")return overview();
  if(path==="/transportes")return transportView();
@@ -119,7 +140,7 @@ function content(path:DemoPath){
  if(path==="/finanzas")return financeView();
  if(path==="/clientes")return clientsView();
  if(path==="/oportunidades")return opportunitiesView();
- if(path==="/inventario")return table("Inventario ficticio",["ID","Tipo","Estado","Precio objetivo"],listInventory({offset:0,limit:50}).rows.map(r=>[r.id,r.kind,r.state,euro(r.askingCents)]));
+ if(path==="/inventario")return inventoryView();
  return '<p class="intro">'+e(descriptions[path]??"")+'</p><section class="notice" aria-labelledby="unavailable"><h2 id="unavailable">Módulo aún no conectado</h2><p>El núcleo de negocio está desarrollado en laboratorio. Esta vista no dispone de datos reales ni acciones habilitadas.</p><a href="/">Volver al resumen</a></section>';
 }
 export function renderDemoDashboard(path:DemoPath,publication:"local"|"public-demo"="local"){

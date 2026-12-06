@@ -1,0 +1,7 @@
+# Phase 07C.3 — synthetic independent review contract (candidate)
+
+Pure local model of the proposed independent owner review. Binds exact client preview fingerprint and base revision to request ID, workspace, requesting actor, designated owner and explicit creation/expiry timestamps. Lifetime is 1–60 minutes; synthetic example 15 minutes. A local observation is accepted for review only within the validity window, with the exact fingerprint and matching owner/workspace and lab surface. Recompute the current preview to detect stale edits. Reject any MCP-lab observation. Both acceptance and rejection always return authenticated=false, approvalGranted=false, executable=false.
+
+Caller-supplied identity and surface labels are fixture data, not evidence of authentication. Fingerprints are not signatures or authorization. No real approval endpoint, credentials, session issuance, replay consumption, persistent review decision, write executor or network action. Do not use this library to authorize a write. Production requires independently authenticated owner context derived by the server, immutable durable request/decision records, single-use claim, revocation/expiry, current trusted snapshot, and a certified restricted adapter. All original permission and MFA gates remain unchanged.
+
+07C.2 passed six tests in CI 47659475621 core (187 automated tests total). Six new tests pending CI. No OVH, OAuth, or live CRM changes.

@@ -27,3 +27,7 @@ Use the exact deployed candidate (after CI and byte comparison). At 320, 390, 76
 ## 09J.2 deployment evidence — 2026-12-06
 
 CI 47681367202 core passed five UX tests, npm test 257/257 plus 3/3 separate Node tests; four of five jobs passed, enrollment failed at PASSWORD_UPDATE. Owner installed exact release d0d5801ffb137b8ca1683e8a8f9300e5f6204f15 over 10a226c2f9fcef6b397b0945607babc39dbeaaa7. Ten expected changes, four unchanged JavaScript modules, baseline and backup verified; all fourteen HTTPS responses byte-matched, seven denied routes, POST 405, CSP and unchanged Caddy verified. Backup mobility-ux-backup.YXRy0Pnk retained. MOBILITY_UX_RELEASE_OK, ALL_14_ASSETS_VERIFIED, CALCULATOR_JS_UNCHANGED, SYNTHETIC_DATA_ONLY, CRM_WRITES_DISABLED. Browser visual, interactive and accessibility acceptance remains pending; no WCAG conformance claim.
+
+## 09J.3 owner acceptance — 2026-12-06
+
+Owner explicitly confirmed all seven user-facing checks for the deployed UX: desktop design, module navigation, mobile/tablet display, card and table readability, keyboard navigation, calculator operation and visual consistency across nine modules. User-facing acceptance of the synthetic interface is complete. Browser versions, viewport-specific measurements, screenshots, assistive-technology results and independent WCAG audit were not supplied; no formal accessibility conformance or operational readiness claim. No further interface development required for this pilot unless a defect is found.

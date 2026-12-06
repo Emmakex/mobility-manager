@@ -1,0 +1,33 @@
+# Separate synthetic UI candidate. Never enable alongside the full MCP site candidate.
+# Only this allowlisted static tree is served, never the CRM or repository.
+mobility.kairoseth.com {
+    root * /etc/caddy/sites/.mobility-demo
+    header {
+        Content-Security-Policy "default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        X-Content-Type-Options nosniff
+        Cache-Control no-store
+        Referrer-Policy no-referrer
+        X-Robots-Tag "noindex, nofollow"
+    }
+    @notRead not method GET HEAD
+    handle @notRead {
+        respond "Method not allowed" 405
+    }
+    @home path /
+    handle @home {
+        rewrite * /index.html
+        file_server
+    }
+    @pages path /clientes /oportunidades /transportes /flota /inventario /finanzas /agenda /revisiones
+    handle @pages {
+        rewrite * {path}.html
+        file_server
+    }
+    @css path /dashboard.css
+    handle @css {
+        file_server
+    }
+    handle {
+        respond "Not found" 404
+    }
+}

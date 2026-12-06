@@ -47,11 +47,12 @@ function content(path:DemoPath){
  if(path==="/inventario")return table("Inventario ficticio",["ID","Tipo","Estado","Precio objetivo"],listInventory({offset:0,limit:50}).rows.map(r=>[r.id,r.kind,r.state,euro(r.askingCents)]));
  return '<p class="intro">'+e(descriptions[path]??"")+'</p><section class="notice" aria-labelledby="unavailable"><h2 id="unavailable">Módulo aún no conectado</h2><p>El núcleo de negocio está desarrollado en laboratorio. Esta vista no dispone de datos reales ni acciones habilitadas.</p><a href="/">Volver al resumen</a></section>';
 }
-export function renderDemoDashboard(path:DemoPath){
+export function renderDemoDashboard(path:DemoPath,publication:"local"|"public-demo"="local"){
+ const environment=publication==="public-demo"?"Demostración pública · solo lectura":"Entorno local · solo lectura";
  const active=sections.find(s=>s.path===path);if(!active)throw new RangeError("unknown demo page");
  const groups=[...new Set(sections.map(s=>s.group))];
  return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'+e(active.name)+' · Mobility Manager (demo)</title><link rel="stylesheet" href="/dashboard.css"></head><body>'+
- '<a class="skip" href="#main">Saltar al contenido</a><div class="layout"><aside class="sidebar"><a class="brand" href="/"><span class="monogram" aria-hidden="true">M</span><span>Kairoseth<strong>Mobility Manager</strong></span></a><nav aria-label="Navegación principal">'+groups.map(g=>'<div class="nav-group"><p>'+e(g)+'</p>'+sections.filter(s=>s.group===g).map(s=>'<a href="'+s.path+'"'+(s.path===path?' aria-current="page"':'')+'><span aria-hidden="true">'+s.mark+'</span>'+e(s.name)+'</a>').join("")+'</div>').join("")+'</nav><p class="side-note">Entorno local · solo lectura</p></aside>'+
+ '<a class="skip" href="#main">Saltar al contenido</a><div class="layout"><aside class="sidebar"><a class="brand" href="/"><span class="monogram" aria-hidden="true">M</span><span>Kairoseth<strong>Mobility Manager</strong></span></a><nav aria-label="Navegación principal">'+groups.map(g=>'<div class="nav-group"><p>'+e(g)+'</p>'+sections.filter(s=>s.group===g).map(s=>'<a href="'+s.path+'"'+(s.path===path?' aria-current="page"':'')+'><span aria-hidden="true">'+s.mark+'</span>'+e(s.name)+'</a>').join("")+'</div>').join("")+'</nav><p class="side-note">'+e(environment)+'</p></aside>'+
  '<main id="main" tabindex="-1"><header class="top"><div><p class="eyebrow">GESTIÓN EMPRESARIAL</p><h1>'+e(active.name)+'</h1></div><span class="mode">Demostración</span></header><p class="source" role="status">Datos sintéticos · Sin conexión al CRM real · Sin operaciones externas</p>'+content(path)+'<footer>Kairoseth Mobility Manager · Entorno de demostración</footer></main></div></body></html>';
 }
 export const dashboardCss=String.raw`

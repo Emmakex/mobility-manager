@@ -3,7 +3,7 @@ import {createServer} from "node:http";
 import {dashboardCss,isDemoPath,renderDemoDashboard} from "./demo-dashboard.ts";
 export async function startDemoUi(port=0){
  if(!Number.isInteger(port)||port<0||port>65535)throw new RangeError("invalid port");
- const server=createServer({requestTimeout:5000,headersTimeout:3000,maxHeaderSize:8192},(req,res)=>{
+ const server=createServer({requestTimeout:5000,maxHeaderSize:8192},(req,res)=>{
    const headers={"Content-Security-Policy":"default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'","X-Content-Type-Options":"nosniff","Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow"};
    function send(status:number,type:string,body:string){res.writeHead(status,{...headers,"Content-Type":type+"; charset=utf-8"});res.end(body);}
    const address=server.address();
@@ -13,6 +13,7 @@ export async function startDemoUi(port=0){
    if(req.url&&isDemoPath(req.url)){send(200,"text/html",renderDemoDashboard(req.url));return;}
    send(404,"text/plain","Página no disponible");
  });
+ server.headersTimeout=3000;
  await new Promise<void>((resolve,reject)=>{server.once("error",reject);server.listen(port,"127.0.0.1",()=>{server.removeListener("error",reject);resolve();});});
  return server;
 }

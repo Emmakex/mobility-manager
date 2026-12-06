@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {origin,issuer,resource,clientId,scope,metadataPath,asMetadataPath,authorizationPath,tokenPath,revocationPath,authorizationMetadata,selectRoute,validCallback,validOAuthForm} from "../src/runtime/connection-routing.ts";
+const cb="https://chatgpt.com/connector_platform_oauth_redirect",realm="/realms/mobility-connection";
+const basic="Basic "+Buffer.from(clientId+":"+"a".repeat(64)).toString("base64");
+const authParams={client_id:clientId,response_type:"code",redirect_uri:cb,scope,state:"fixture-state",resource,code_challenge:"a".repeat(43),code_challenge_method:"S256"};
+const auth=(over:Record<string,string>={})=>authorizationPath+"?"+new URLSearchParams({...authParams,...over});
+const route=(method:string,path:string)=>selectRoute(method,path,cb);
+test("exact callback and minimal public authorization metadata",()=>{
+  assert.equal(validCallback(cb),true);
+  assert.equal(validCallback("https://chatgpt.com/connector/oauth/actual-test-id"),true);
+  for(const s of [cb+"/",cb+"?x=1","https://chatgpt.com.evil.test/connector/oauth/a","https://chatgpt.com/connector/oauth/*","https://chatgpt.com/connector/oauth/mobility-ci-fixture"])assert.equal(validCallback(s),false);
+  const m=authorizationMetadata();
+  assert.equal(m.issuer,issuer);assert.equal(m.authorization_response_iss_parameter_supported,true);
+  assert.deepEqual(m.grant_types_supported,["authorization_code","refresh_token"]);
+  assert.deepEqual(m.scopes_supported,[scope]);assert.equal("introspection_endpoint" in m,false);
+  assert.equal("registration_endpoint" in m,false);
+  assert.deepEqual(route("GET",asMetadataPath),{target:"metadata",path:asMetadataPath});
+  assert.deepEqual(route("GET",metadataPath),{target:"mcp",path:metadataPath});
+});
+test("authorization and browser allowlist reject private, malformed and alternate routes",()=>{
+  assert.equal(route("GET",auth())?.target,"issuer");
+  for(const over of [{resource:origin},{scope:scope+" mobility:write"},{redirect_uri:cb+"/"},{code_challenge_method:"plain"},{client_id:"admin-cli"},{prompt:"login"}])assert.equal(route("GET",auth(over)),null);
+  assert.equal(route("GET",auth()+"&resource="+encodeURIComponent(resource)),null);
+  assert.equal(route("POST",realm+"/login-actions/authenticate?client_id="+clientId+"&tab_id=fixture&session_code=fixture")?.kind,"login");
+  assert.equal(route("GET",realm+"/login-actions/required-action?client_id="+clientId+"&tab_id=fixture&execution=CONFIGURE_TOTP")?.target,"issuer");
+  assert.equal(route("GET","/resources/abc/login/keycloak.v2/css/styles.css")?.target,"issuer");
+  assert.equal(route("POST","/mcp")?.target,"mcp");
+  for(const p of ["/admin","/realms/master/.well-known/openid-configuration","/realms/mobility-workload/protocol/openid-connect/token",realm+"/protocol/openid-connect/token/introspect",realm+"/protocol/openid-connect/registrations",realm+"/account",realm+"/login-actions/registration","/resources/a/admin/keycloak/foo.js","/resources/a/login/../admin/foo.js","/resources/a/login/%2e%2e/admin/foo.js","//mobility.kairoseth.com/mcp","/mcp?x=1",realm+"/login-actions/required-action?client_id=admin-cli&tab_id=x",realm+"/login-actions/authenticate?client_id="+clientId+"&tab_id=x&redirect_uri=evil"])assert.equal(route("GET",p),null,p);
+  for(const p of [realm+"/protocol/openid-connect/token/introspect","/admin",realm+"/login-actions/registration"])assert.equal(route("POST",p),null);
+  assert.equal(route("POST",tokenPath)?.kind,"token");assert.equal(route("POST",revocationPath)?.kind,"revoke");
+});
+test("token and revocation forms enforce confidential client, resource, exact callback and restricted grants",()=>{
+  const code={grant_type:"authorization_code",code:"fixture",code_verifier:"a".repeat(43),redirect_uri:cb,resource};
+  const form=(v:Record<string,string>)=>new URLSearchParams(v).toString();
+  assert.equal(validOAuthForm("token",form(code),cb,basic),true);
+  for(const over of [{grant_type:"password"},{resource:origin},{redirect_uri:cb+"/"},{code_verifier:"short"},{client_id:"admin-cli"},{client_secret:"fake"},{scope:"mobility:write"}])assert.equal(validOAuthForm("token",form({...code,...over}),cb,basic),false);
+  assert.equal(validOAuthForm("token",form(code)+"&resource="+encodeURIComponent(resource),cb,basic),false);
+  assert.equal(validOAuthForm("token",form(code),cb,undefined),false);
+  assert.equal(validOAuthForm("token",form(code),cb,"Basic "+Buffer.from(resource+":"+"a".repeat(64)).toString("base64")),false);
+  const refresh={grant_type:"refresh_token",refresh_token:"fixture"};
+  assert.equal(validOAuthForm("token",form(refresh),cb,basic),true);
+  assert.equal(validOAuthForm("token",form({...refresh,resource,scope}),cb,basic),true);
+  assert.equal(validOAuthForm("token",form({...refresh,scope:"mobility:write"}),cb,basic),false);
+  assert.equal(validOAuthForm("revoke",form({token:"fixture",token_type_hint:"refresh_token"}),cb,basic),true);
+  assert.equal(validOAuthForm("revoke",form({token:"fixture",token_type_hint:"other"}),cb,basic),false);
+});

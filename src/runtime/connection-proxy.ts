@@ -3,6 +3,7 @@
 import {createServer,request as httpRequest,type IncomingMessage,type IncomingHttpHeaders,type ServerResponse} from "node:http";
 import {request as httpsRequest} from "node:https";
 import {X509Certificate} from "node:crypto";
+import {checkServerIdentity} from "node:tls";
 import {origin,selectRoute,validCallback,validOAuthForm,authorizationMetadata,type Route} from "./connection-routing.ts";
 const HOST=new URL(origin).host,MAX_BODY=65536,MAX_RESPONSE=4*1024*1024;
 type Config=Readonly<{callback:string;loadCa:()=>Promise<string>}>;
@@ -23,6 +24,11 @@ export function trustedCa(ca:string,now=Date.now()){
   if(cert.checkIP("127.0.0.1")!=="127.0.0.1"||!cert.verify(cert.publicKey)||!Number.isFinite(now)||Date.parse(cert.validFrom)>now||Date.parse(cert.validTo)<=now)throw Error("INVALID_CA");
   return ca;
 }
+// HTTP Host is the public OAuth origin; TLS authenticates the fixed private IP.
+export function privateIssuerTls(ca:string){
+  return {ca:trustedCa(ca),rejectUnauthorized:true as const,servername:"",
+    checkServerIdentity:(_host:string,cert:Parameters<typeof checkServerIdentity>[1])=>checkServerIdentity("127.0.0.1",cert)};
+}
 function forward(input:Forward,res:ServerResponse):Promise<void>{
   return new Promise((resolve,reject)=>{
     const callback=(up:IncomingMessage)=>{
@@ -37,7 +43,7 @@ function forward(input:Forward,res:ServerResponse):Promise<void>{
       up.pipe(res);
     };
     const opts={hostname:"127.0.0.1",method:input.method,path:input.route.path,headers:input.headers,agent:false as const,signal:AbortSignal.timeout(15000)};
-    const req=input.route.target==="mcp"?httpRequest({...opts,port:18083},callback):httpsRequest({...opts,port:18446,ca:input.ca,rejectUnauthorized:true},callback);
+    const req=input.route.target==="mcp"?httpRequest({...opts,port:18083},callback):httpsRequest({...opts,port:18446,...privateIssuerTls(input.ca??"")},callback);
     req.on("error",reject);
     res.once("close",()=>{req.destroy();resolve();});
     req.end(input.body);

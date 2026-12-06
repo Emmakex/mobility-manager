@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {request} from "node:http";
+import {createServer as createHttpsServer,request as httpsRequest} from "node:https";
 import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {execFileSync} from "node:child_process";
-import {startConnectionProxy,trustedCa} from "../src/runtime/connection-proxy.ts";
+import {startConnectionProxy,trustedCa,privateIssuerTls} from "../src/runtime/connection-proxy.ts";
 import {origin,resource,clientId,scope,authorizationPath,tokenPath,asMetadataPath} from "../src/runtime/connection-routing.ts";
 const cb="https://chatgpt.com/connector_platform_oauth_redirect";
 const host="mobility.kairoseth.com";
@@ -58,4 +59,31 @@ test("issuer forwarding requires current pinned TLS and restricted grant before 
     assert.equal((await call(app.port,auth)).status,400);
     assert.equal(calls,2);assert.equal(loads,3);
   }finally{await app.close();}
+});
+
+test("real TLS authenticates private IP while preserving public HTTP Host, rejecting an unrelated trust anchor",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"mobility-proxy-tls-"));
+  try{
+    execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-days","2","-subj","/CN=fixture","-addext","subjectAltName=IP:127.0.0.1","-keyout",join(dir,"key"),"-out",join(dir,"cert")],{stdio:"ignore"});
+    const cert=readFileSync(join(dir,"cert"),"utf8"),key=readFileSync(join(dir,"key"),"utf8");
+    let received=0;
+    const server=createHttpsServer({cert,key},(req,res)=>{received++;res.end(req.headers.host);});
+    await new Promise<void>((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",()=>{server.off("error",fail);ok();});});
+    try{
+      const address=server.address();assert.ok(address&&typeof address!=="string");
+      const port=address.port;
+      function connect(ca:string,fixed:boolean){
+        return new Promise<string>((ok,fail)=>{
+          const tls=fixed?privateIssuerTls(ca):{ca,rejectUnauthorized:true};
+          const req=httpsRequest({hostname:"127.0.0.1",port,headers:{host},agent:false,signal:AbortSignal.timeout(5000),...tls},res=>{
+            const chunks:Buffer[]=[];res.on("data",b=>chunks.push(Buffer.from(b)));res.on("error",fail);res.on("end",()=>ok(Buffer.concat(chunks).toString()));
+          });req.on("error",fail);req.end();
+        });
+      }
+      await assert.rejects(connect(cert,false),{code:"ERR_TLS_CERT_ALTNAME_INVALID"});
+      assert.equal(await connect(cert,true),host);
+      await assert.rejects(connect(fixture(),true));
+      assert.equal(received,1);
+    }finally{const closed=new Promise<void>((ok,fail)=>server.close(e=>e?fail(e):ok()));server.closeAllConnections();await closed;}
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });

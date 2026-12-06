@@ -17,6 +17,7 @@ const loadCa=()=>readFile(join(home,".mobility-identity-staging","tls.crt"),"utf
 const config=JSON.parse(await readFile(join(home,".mobility-connection-staging","private.json"),"utf8")) as {callback:string;subject:string;clientSecret:string;rpSecret:string;resource:string;issuer:string};
 let stage="CONFIG";
 function require(value:unknown){if(!value)throw Error("CHECK_FAILED");}
+function status(actual:number,expected:number){if(actual!==expected){console.error("MOBILITY_PROXY_HTTP_STATUS="+actual+" EXPECTED="+expected);throw Error("HTTP_STATUS");}}
 function call(port:number,path:string,headers:Record<string,string>={},body?:string){
   return new Promise<{status:number;body:string;location:string;challenge:string}>((resolve,reject)=>{
     const req=request({hostname:"127.0.0.1",port,path,method:body===undefined?"GET":"POST",agent:false,signal:AbortSignal.timeout(20000),headers:{host,...headers,...(body===undefined?{}:{"content-length":String(Buffer.byteLength(body))})}},res=>{
@@ -33,11 +34,14 @@ try{
   try{
     const app=await startConnectionProxy({callback:config.callback,loadCa});
     try{
-      stage="METADATA";
-      const m=await call(app.port,asMetadataPath);require(m.status===200&&JSON.parse(m.body).issuer===issuer);
-      const pm=await call(app.port,metadataPath);require(pm.status===200&&JSON.parse(pm.body).resource===resource);
-      const d=await call(app.port,realm+"/.well-known/openid-configuration");require(d.status===200&&JSON.parse(d.body).issuer===issuer);
-      const keys=await call(app.port,realm+"/protocol/openid-connect/certs");require(keys.status===200&&JSON.parse(keys.body).keys.length>0);
+      stage="AS_METADATA";
+      const m=await call(app.port,asMetadataPath);status(m.status,200);require(JSON.parse(m.body).issuer===issuer);
+      stage="MCP_METADATA";
+      const pm=await call(app.port,metadataPath);status(pm.status,200);require(JSON.parse(pm.body).resource===resource);
+      stage="ISSUER_DISCOVERY";
+      const d=await call(app.port,realm+"/.well-known/openid-configuration");status(d.status,200);require(JSON.parse(d.body).issuer===issuer);
+      stage="ISSUER_JWKS";
+      const keys=await call(app.port,realm+"/protocol/openid-connect/certs");status(keys.status,200);require(JSON.parse(keys.body).keys.length>0);
       console.log("MOBILITY_REAL_PROXY_DISCOVERY_OK");
       stage="AUTHORIZATION";
       const verifier=randomBytes(48).toString("base64url"),state=randomBytes(24).toString("hex");

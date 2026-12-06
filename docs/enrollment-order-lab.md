@@ -1,0 +1,5 @@
+# Phase 10A.1 — disposable enrollment order
+
+Prior CI 47681367202 completed private realm import, encrypted dual recovery, discovery, RFC9207 and denied-route smoke, then failed at PASSWORD_UPDATE without an HTTP-status mismatch marker. Disposable owner was disabled in cleanup. Source inspection of the pinned Keycloak 26.8.2 tag (DefaultRequiredActions.java and AuthenticationManager.java) shows CONFIGURE_TOTP priority 54, UPDATE_PASSWORD 57 and provider-based ordering; the existing lab assumes password first. This is a strong candidate cause, not a confirmed live diagnosis.
+
+Modify hosted-CI-only browser exercise to recognize exactly one known required-action form per step, require both once in either order, verify code exchange and credential metadata, then fresh login with the new password and a fresh OTP and status-only authenticated MCP. Unexpected/repeated forms or missing actions fail closed. No response bodies, credentials, cookies, tokens or secrets logged. No changes to realm policy, OTP requirement, route allowlist, production credentials, service, Caddy or public demo. CI evidence pending. No production enrollment authorization.

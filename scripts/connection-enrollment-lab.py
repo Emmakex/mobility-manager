@@ -134,24 +134,43 @@ def run(port):
         expected(browser.request(assets[0])[0],200)
         stage="TEMPORARY_PASSWORD"
         result=browser.submit(result,"kc-form-login",dict(username=c["username"],password=c["password"],credentialId=""))
-        stage="PASSWORD_UPDATE"
-        expected(result[0],200);require("kc-passwd-update-form" in Forms(result[2]).forms)
-        result=browser.submit(result,"kc-passwd-update-form",{"password-new":password,"password-confirm":password})
-        print("MOBILITY_DISPOSABLE_PASSWORD_CHANGE_OK",flush=True)
-        stage="TOTP_ENROLLMENT"
-        expected(result[0],200)
-        forms=Forms(result[2]);require("kc-totp-settings-form" in forms.forms)
-        secret=forms.forms["kc-totp-settings-form"][1].get("totpSecret")
-        require(isinstance(secret,str) and 16<=len(secret)<=128)
-        counter,otp=current_otp(secret)
-        result=browser.submit(result,"kc-totp-settings-form",dict(totp=otp,totpSecret=secret,userLabel="disposable-ci"))
+        # Keycloak chooses required actions by provider priority, not the user array.
+        # Default 26.8.2 priorities: CONFIGURE_TOTP 54, UPDATE_PASSWORD 57.
+        # Accept either order, exactly once each; never skip or relax either action.
+        stage="REQUIRED_ACTIONS"
+        completed=set()
+        secret=None
+        counter=None
+        for _ in range(2):
+            expected(result[0],200)
+            forms=Forms(result[2])
+            supported=set(forms.forms)&{"kc-passwd-update-form","kc-totp-settings-form"}
+            if len(supported)!=1:
+                print("MOBILITY_ENROLLMENT_REQUIRED_FORM_UNEXPECTED",file=sys.stderr)
+                raise ValueError("REQUIRED_FORM")
+            form=supported.pop()
+            require(form not in completed)
+            if form=="kc-passwd-update-form":
+                stage="PASSWORD_UPDATE"
+                result=browser.submit(result,form,{"password-new":password,"password-confirm":password})
+                print("MOBILITY_DISPOSABLE_PASSWORD_FORM_SUBMITTED",flush=True)
+            else:
+                stage="TOTP_ENROLLMENT"
+                secret=forms.forms[form][1].get("totpSecret")
+                require(isinstance(secret,str) and 16<=len(secret)<=128)
+                counter,otp=current_otp(secret)
+                result=browser.submit(result,form,dict(totp=otp,totpSecret=secret,userLabel="disposable-ci"))
+                print("MOBILITY_DISPOSABLE_TOTP_FORM_SUBMITTED",flush=True)
+            completed.add(form)
+        require(completed=={"kc-passwd-update-form","kc-totp-settings-form"} and secret is not None and counter is not None)
         stage="FIRST_CODE_EXCHANGE"
         tokens=exchange(result,v,state)
-        print("MOBILITY_DISPOSABLE_TOTP_ENROLLMENT_OK",flush=True)
         stage="CREDENTIAL_METADATA"
         s,u=admin_request(user_path,token=token);expected(s,200);require(not u["requiredActions"])
         s,credentials=admin_request(user_path+"/credentials",token=token);expected(s,200)
         require(any(x.get("type")=="otp" for x in credentials))
+        print("MOBILITY_DISPOSABLE_PASSWORD_CHANGE_OK",flush=True)
+        print("MOBILITY_DISPOSABLE_TOTP_ENROLLMENT_OK",flush=True)
         stage="FRESH_LOGIN_REQUIRES_TOTP"
         browser=Browser(port);result,v,state=start(browser)
         result=browser.submit(result,"kc-form-login",dict(username=c["username"],password=password,credentialId=""))

@@ -1,0 +1,13 @@
+# Candidate only; verify the existing read-only Caddy sites mount before installation.
+[Unit]
+Description=Mobility Manager dedicated Unix socket for central Caddy
+[Socket]
+ListenStream=/srv/kairoseth/edge/sites/.mobility-gateway.sock
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+RemoveOnStop=yes
+Backlog=32
+Service=mobility-caddy-bridge.service
+[Install]
+WantedBy=sockets.target

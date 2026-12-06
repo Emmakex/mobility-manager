@@ -1,0 +1,23 @@
+# Candidate only. Fixed Mobility proxy target, no credentials or public TCP bind.
+[Unit]
+Description=Mobility Manager Unix-to-loopback Caddy bridge
+Requires=mobility-connection-proxy.service
+After=mobility-connection-proxy.service
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 127.0.0.1:18085
+DynamicUser=yes
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryMax=64M
+CPUQuota=25%
+TasksMax=16

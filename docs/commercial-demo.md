@@ -1,3 +1,7 @@
 # Phase 09C.1 — commercial directory and opportunity views (candidate)
 
 Uses the existing synthetic CRM fixtures without changing their records or MCP contracts. Two client profiles with native expandable details, related opportunities, reciprocal in-page anchors, semantic tables and separate pipeline totals by business line. Validates unique IDs, matching client/activity and excludes won opportunities from open value. Explicit synthetic source and no actual revenue claim. No new routes, scripts, dependencies, contact details, live CRM access, editing, messaging or storage. Five new tests pending CI. Native details and anchors need browser/keyboard acceptance; no WCAG certification. The currently published static release remains 7011f284aaaa19fca5e6614d710959803bd187d0. Publish only a reviewed certified export, maintaining the existing ten-file allowlist and Caddy configuration.
+
+## Live acceptance — 2026-12-06
+
+CI 47669176936 core passed five new tests (235 total). Owner installed exact release 0981638b30678859bcd5803eccfd5aa942887ffd over 7011f284aaaa19fca5e6614d710959803bd187d0. Baseline byte comparisons passed, private OVH backup retained, three changed assets (clientes.html, oportunidades.html, dashboard.css) installed; all ten HTTPS responses matched exported bytes, six denied routes returned 404. MOBILITY_COMMERCIAL_RELEASE_OK, NO_CADDY_RELOAD, CRM_WRITES_DISABLED. Current live synthetic release; no browser accessibility or full security certification.

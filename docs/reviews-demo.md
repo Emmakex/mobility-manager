@@ -1,3 +1,7 @@
 # Phase 09I.1 — review and reconciliation UI candidate
 
 Reuses the pure client review contract, mail handoff, calendar preview and reconciliation engines. Fixed fictional client diff with 15-minute validity, alternative laboratory review outcomes, illustrative mail and calendar proposals, five independent in-memory audit journals. Acknowledgment is not verified readback; uncertain, unchanged and conflicting outcomes require manual review and cannot be replayed. No authenticated approval, live journal, external calls, sends, event creation, writes or retries. Fingerprints identify synthetic content only. Five new tests pending CI. No Caddy or public allowlist changes; public release remains 617c4c8384ce9d05960596b019b41c038ba558b1. Browser visual/accessibility acceptance pending.
+
+## 09I.2 live acceptance — 2026-12-06
+
+CI 47680112610 core passed five new tests, npm test 252/252 plus 3/3 separate Node tests; four of five jobs passed, enrollment still failed at PASSWORD_UPDATE. Owner installed exact release 10a226c2f9fcef6b397b0945607babc39dbeaaa7 over 617c4c8384ce9d05960596b019b41c038ba558b1. Baseline and single-file diff verified, fourteen HTTPS responses byte-matched, seven denied routes, POST 405, CSP and unchanged Caddy verified. Backup mobility-reviews-backup.hcVhZbfJ retained. MOBILITY_REVIEWS_RELEASE_OK, SYNTHETIC_DATA_ONLY, REAL_APPROVALS_DISABLED, EXTERNAL_WRITES_DISABLED, CRM_WRITES_DISABLED. Visual and accessibility acceptance pending.

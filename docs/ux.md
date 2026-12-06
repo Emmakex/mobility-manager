@@ -1,6 +1,6 @@
 # Premium UX and accessibility
 
-Design target: a coherent enterprise operator experience, not a development console. The current spreadsheet UI is the initial reference; the web UI is planned.
+Design target: a coherent enterprise operator experience, not a development console. The spreadsheet UI was the initial reference; all nine synthetic web pages are now implemented and published.
 
 | Area | Color |
 | --- | --- |
@@ -15,3 +15,11 @@ Use restrained surfaces, typography, spacing and responsive layout; color is sup
 Navigation: Dashboard, Clients, Opportunities, Transport, Routes, Fleet, Automotive, Inventory, Finance, Approvals, Activity and Settings. Spanish first; English-ready labels. Contextual forms with clear required fields, validation, units, editable vs calculated fields, confirmation of exact impact, no raw configuration exposed to normal users.
 
 Acceptance: keyboard-only workflow, visible focus, screen-reader labels and semantic headings, error association, contrast checks, mobile and desktop layout, no clipped controls, clear loading/empty/error states, safe confirmation and cancellation, and user testing for daily tasks. Keep design tokens in the UI layer and business logic in domain modules. No mockups presented as deployed software.
+
+## 09J.1 — shared UI refinement candidate
+
+All nine pages share section context, page description, explicit read-only mode, area accent colors, adjusted spacing and metric labels without orphan heading levels. Desktop sidebar is bounded and scrollable; mobile navigation uses a compact responsive grid. Table regions keep horizontal scrolling and long values wrap. Focus, forced colors and reduced-motion styles are retained or strengthened. Five static regression tests pending CI. No business-engine changes, new dependencies, new browser modules or Caddy changes. Public release remains 10a226c2f9fcef6b397b0945607babc39dbeaaa7. Static tests do not establish browser usability or WCAG conformance.
+
+## 09J.2 — browser acceptance checklist
+
+Use the exact deployed candidate (after CI and byte comparison). At 320, 390, 768 and 1440 CSS pixels, inspect all nine pages for clipping, readable cards and navigation, and horizontal overflow contained to tables. At 200% zoom, check keyboard access to the navigation, skip link, scrollable table regions, native details and calculator. On /transportes, calculate defaults, change a value, confirm prior results hide, enter an invalid value, restore valid inputs and recalculate; check live announcements with a screen reader. Test keyboard focus visibility, link targets, forced colors and contrast in an actual browser. Record browser/version, viewport, outcome and any screenshots; no live data or writes. Resolve findings before acceptance. No WCAG conformance claim without an appropriate audit.

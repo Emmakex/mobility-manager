@@ -37,7 +37,8 @@ export function summarizeMaintenance(period:MaintenancePeriod,history:readonly M
   let planned=0,cancelled=0,unknownCost=0;
   let actual=0,plannedKnown=0,plannedUnknown=0;
   const byCategory:Record<MaintenanceRecord["category"],number>={preventive:0,repair:0,tyres:0,inspection:0,other:0};
-  for(const r of history){
+  const records:readonly MaintenanceRecord[]=history;
+  for(const r of records){
     id(r.id);id(r.vehicleId);
     if(seen.has(r.id))throw new RangeError("duplicate maintenance identifier");
     seen.add(r.id);

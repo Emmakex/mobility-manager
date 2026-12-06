@@ -1,0 +1,7 @@
+# Phase 09A — local responsive dashboard candidate
+
+First executable web UI, independent of production and using existing synthetic CRM readers only. Nine navigable sections, four data views (overview, clients, opportunities, inventory) and explicit unavailable states for transport, fleet, finance, agenda and review modules. No mock financial totals or actions disguised as real data. Semantic navigation, active-page state, Spanish labels, skip link, focus styles, table captions/headers, responsive grid and scrollable tables. No JavaScript in the browser, remote assets, credentials, connector calls or writes.
+
+Run locally on Node 22.16 using npm ci then npm run start:demo-ui. Open http://127.0.0.1:4173. Stop with Ctrl+C. Loopback-only fixed launcher; tests use ephemeral port. No public deploy, proxy, host changes or authentication integration. Strict Host, GET-only allowlisted routes, CSP, no-store/noindex. This local synthetic interface is not a production security boundary. Existing ADR-001 anticipated Next.js; this first dependency-free server-rendered slice deliberately validates interaction structure before adopting or changing the final framework. No new dependency or lockfile change. Browser accessibility audit, responsive visual testing, real read-only adapter and authenticated UI are pending; no WCAG conformance claim.
+
+08B passed six tests in CI 47663287512 core (217 automated tests total); four of five jobs passed, enrollment still fails at PASSWORD_UPDATE. Six UI tests pending CI.

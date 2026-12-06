@@ -14,10 +14,8 @@ test("data pages render semantic tables and navigation",()=>{
    assert.ok(html.includes('href="'+path+'" aria-current="page"'));
  }
 });
-test("unconnected pages are explicit and offer no executable actions",()=>{
- for(const path of ["/revisiones"] as const){
-   const html=renderDemoDashboard(path);assert.match(html,/Módulo aún no conectado/);assert.doesNotMatch(html,/<form|<button|<script/);
- }
+test("review page explicitly forbids live approvals and executable actions",()=>{
+ const html=renderDemoDashboard("/revisiones");assert.match(html,/no es una superficie de aprobación autenticada/);assert.doesNotMatch(html,/<form|<button|<script/);
 });
 test("escapes dynamic HTML and provides responsive focus styles",()=>{
  assert.equal(escapeHtml('<a x="&">'),"&lt;a x=&quot;&amp;&quot;&gt;");

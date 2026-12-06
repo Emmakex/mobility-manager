@@ -1,3 +1,7 @@
 # Phase 09H.1 — agenda UI candidate
 
 Reuses the pure calendar preview engine with a fixed synthetic availability snapshot and seven independent planning alternatives. Two locally reviewable and five blocked: operator conflict, vehicle conflict, unknown availability, stale data and incomplete coverage. Thirty-minute buffer before and after each slot; Madrid local display with UTC offset, underlying canonical UTC times. Alternatives do not reserve against one another, and are not confirmed bookings. Deadline example is a review task, not proof of actual expiry. No Google API calls, live availability, reminders, notifications, event creation or CRM writes. Five new tests pending CI. No Caddy or public allowlist changes; public release remains 47a1abbfe4d4141b660d297a4248511b0fa391a2. Browser visual/accessibility acceptance pending.
+
+## 09H.2 live acceptance — 2026-12-06
+
+CI 47677005874 core passed five new tests, npm test 247/247 plus 3/3 separate Node tests; four of five jobs passed, enrollment still failed at PASSWORD_UPDATE. Owner installed exact release 617c4c8384ce9d05960596b019b41c038ba558b1 over 47a1abbfe4d4141b660d297a4248511b0fa391a2. Baseline and single-file diff verified, fourteen HTTPS responses byte-matched, seven denied routes, POST 405, CSP and unchanged Caddy verified. Backup mobility-agenda-backup.t2vWMpE4 retained. MOBILITY_AGENDA_RELEASE_OK, SYNTHETIC_DATA_ONLY, CALENDAR_WRITES_DISABLED, CRM_WRITES_DISABLED. Visual and accessibility acceptance pending.

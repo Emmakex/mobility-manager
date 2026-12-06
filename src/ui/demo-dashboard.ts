@@ -8,6 +8,7 @@ import {calculatorFields} from "./transport-calculator.ts";
 import {demoFleet} from "./demo-fleet.ts";
 import {demoInventory} from "./demo-inventory.ts";
 import {demoAgenda} from "./demo-agenda.ts";
+import {demoReviews} from "./demo-reviews.ts";
 const sections=[
  {path:"/",name:"Resumen",group:"Dirección",mark:"01"},
  {path:"/clientes",name:"Clientes",group:"Comercial",mark:"02"},
@@ -147,6 +148,23 @@ function agendaView(){
  table("Evaluación independiente de propuestas",["Actividad","Inicio local","Fin local","Duración","Resultado","Motivos"],d.scenarios.map(s=>[s.label,s.result.startLocal,s.result.endLocal,String(s.result.durationMinutes)+" min",s.result.eligibleForLocalReview?"Elegible para revisión":"Bloqueado",s.result.blockers.map(label).join(" · ")||"Sin bloqueos en la muestra"]))+
  '<p class="muted">El cálculo utiliza tiempos UTC y visualiza Europe/Madrid, incluyendo el desplazamiento horario. No se ha consultado ningún calendario real; no hay eventos, reservas ni notificaciones creados. La disponibilidad real y los vencimientos requieren revisión independiente.</p><a href="/flota">Consultar flota y mantenimiento</a> · <a href="/transportes">Consultar planificación de transporte</a></section>';
 }
+function reviewsView(){
+ const d=demoReviews(),p=d.pending;
+ const states:Record<string,string>={"acknowledged":"Acuse recibido, sin verificación","uncertain":"Resultado incierto","verified-in-lab":"Verificado solo en laboratorio","unchanged-in-lab":"Sin cambio en laboratorio","conflict-in-lab":"Conflicto en laboratorio"};
+ return '<p class="intro">Centro de control de propuestas, revisión humana y comprobación posterior. Ejemplos ficticios; no es una superficie de aprobación autenticada.</p>'+
+ '<section aria-labelledby="review-summary"><h2 id="review-summary">A · Propuesta de cambio en CRM</h2><p class="muted">Solicitud de ejemplo '+e(p.requestId)+'; ventana fija de 15 minutos. Fechas UTC históricas de la muestra, no solicitudes vigentes.</p><div class="metrics">'+
+ metric("Estado inicial","Pendiente de revisión","No ejecutable")+metric("Aprobaciones reales","0","No hay autenticación activa en esta vista")+metric("Operaciones reales","0","No se modifica el CRM")+'</div>'+
+ table("Cambios propuestos",["Campo","Antes","Después"],p.diff.map(x=>[x.field,x.before,x.after]))+
+ table("Metadatos de la muestra",["Concepto","Valor"],[["Creada (UTC)",p.createdAt],["Caducidad (UTC)",p.expiresAt],["Huella de revisión",p.reviewFingerprint]])+
+ table("Decisiones alternativas de laboratorio",["Observación","Resultado","Autorización real"],[["Aceptar para revisión",d.reviewed.status==="reviewed-in-lab"?"Revisado en laboratorio":"Requiere revisión","No concedida"],["Rechazar",d.rejected.status==="rejected-in-lab"?"Rechazado en laboratorio":"Requiere revisión","No concedida"]])+
+ '<p class="muted">La huella identifica el contenido de la propuesta; no acredita identidad ni consentimiento. Las observaciones son independientes y ficticias.</p></section>'+
+ '<section aria-labelledby="external-review"><h2 id="external-review">B · Propuestas para integraciones</h2>'+
+ table("Controles previos de ejemplo",["Tipo","Resultado local","Acción externa"],[["Correo comercial",d.mail.eligibleForLocalReview?"Elegible para revisión":"Bloqueado","No enviado"],["Correo con exclusión desconocida",d.blockedMail.eligibleForLocalReview?"Elegible para revisión":"Bloqueado","No enviado"],["Agenda de transporte",d.calendar.eligibleForLocalReview?"Elegible para revisión":"Bloqueado","Evento no creado"]])+
+ '<p class="muted">Mail Manager y Google Calendar no están conectados a esta demostración. Ninguna propuesta puede aprobarse ni enviarse aquí.</p></section>'+
+ '<section aria-labelledby="audit"><h2 id="audit">C · Auditoría y reconciliación</h2><p class="muted">Cinco diarios sintéticos independientes, generados en memoria. Un acuse no demuestra que se haya realizado una operación. La verificación compara una lectura simulada con el estado previsto o anterior.</p>'+
+ table("Resultados de reconciliación ficticia",["Escenario","Estado","Observaciones","Revisión manual","Reintento"],d.audits.map(x=>[x.label,states[x.result.state]??x.result.state,String(x.result.eventCount),x.result.requiresManualReview?"Requerida":"No requerida en laboratorio",x.result.retryAllowed?"Permitido":"Bloqueado"]))+
+ '<p class="muted">No hay diario persistente de operaciones reales en esta vista. No se permite ejecutar, reintentar ni aprobar cambios desde el área pública.</p><a href="/clientes">Consultar clientes ficticios</a> · <a href="/agenda">Consultar propuestas de agenda</a></section>';
+}
 function content(path:DemoPath){
  if(path==="/")return overview();
  if(path==="/transportes")return transportView();
@@ -156,6 +174,7 @@ function content(path:DemoPath){
  if(path==="/oportunidades")return opportunitiesView();
  if(path==="/inventario")return inventoryView();
  if(path==="/agenda")return agendaView();
+ if(path==="/revisiones")return reviewsView();
  return '<p class="intro">'+e(descriptions[path]??"")+'</p><section class="notice" aria-labelledby="unavailable"><h2 id="unavailable">Módulo aún no conectado</h2><p>El núcleo de negocio está desarrollado en laboratorio. Esta vista no dispone de datos reales ni acciones habilitadas.</p><a href="/">Volver al resumen</a></section>';
 }
 export function renderDemoDashboard(path:DemoPath,publication:"local"|"public-demo"="local"){

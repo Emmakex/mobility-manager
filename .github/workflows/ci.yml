@@ -24,6 +24,7 @@ jobs:
       - run: python3 test/connection_realm_config_test.py
       - run: python3 test/connection_resource_projection_test.py
       - run: node --experimental-strip-types scripts/check-fixed-connection-listener.ts
+      - run: bash -n scripts/install-private-connection-gateway.sh && python3 -m py_compile scripts/check-private-gateway.py
       - run: bash -n scripts/ovh-preflight.sh && bash -n scripts/cloud-shell-smoke.sh && bash -n scripts/issuer-lab.sh && bash -n scripts/google-wif-provision.sh && bash -n scripts/install-private-runtime.sh && bash -n scripts/check-private-recovery.sh && bash -n scripts/enable-private-boot.sh && bash -n scripts/rotate-private-tls.sh && bash -n scripts/renew-private-tls-if-due.sh && bash -n scripts/install-tls-timer.sh && bash -n scripts/backup-private-identity.sh && bash -n scripts/restore-issuer-lab.sh && bash -n scripts/verify-existing-identity-backup.sh
   issuer-lab:
     runs-on: ubuntu-latest

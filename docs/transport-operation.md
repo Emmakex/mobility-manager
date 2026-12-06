@@ -1,0 +1,9 @@
+# Phase 05A — transport operation cost model (candidate)
+
+Pure local calculations; no CRM data, external requests or new MCP tools. All prices are EUR excluding VAT. Input money is integer cents and distances metres; fuel consumption is ml/km (85 = 8.5 L/100 km). Costs round upward to cents. Record all return/empty kilometres and service/loading/waiting minutes; productive monthly time is the realistic total job time used to allocate fixed costs, not total calendar time.
+
+Example assumptions only, not market quotations: 60 loaded km + 40 empty km, 120 driving minutes + 60 service minutes, 8.5 L/100 km at EUR 1.60/L, EUR 0.08/km maintenance and EUR 0.10/km depreciation reserves, EUR 5 tolls/parking, EUR 500 monthly fixed costs over 160 productive hours, EUR 18/h owner work. Estimated direct cost EUR 18.60, allocated cash budget including maintenance and fixed costs EUR 35.98; full economic cost EUR 99.98. A 20% margin on price requires EUR 124.98 excluding VAT. At EUR 125 revenue, estimated economic profit EUR 25.02 before income tax. At EUR 70, cash budget surplus EUR 34.02 but economic loss EUR 29.98.
+
+For an outright-purchased vehicle, financing instalments can be zero, but replacement/depreciation and own work still have economic costs. Include insurance, periodic charges and other overhead in monthly fixed costs; avoid double counting maintenance, depreciation or own work there. Maintenance and allocated overhead are budgeting estimates, not actual cash payments for a specific trip. No tax treatment, licensing, market rate, or actual operating outcome is certified by this function. Actual input assumptions require owner review.
+
+Unit tests exercise return distance, labor and waiting, reserves, economic loss despite cash surplus, upward rounding, bounds and stationary work. This module is not exposed through MCP; the OAuth enrollment gate remains unchanged and is independent of phase 05 development.

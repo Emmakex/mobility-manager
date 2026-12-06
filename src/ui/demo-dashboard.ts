@@ -5,6 +5,7 @@ import {executiveScenarios} from "./demo-executive.ts";
 import {demoCommercial} from "./demo-commercial.ts";
 import {demoTransport} from "./demo-transport.ts";
 import {calculatorFields} from "./transport-calculator.ts";
+import {demoFleet} from "./demo-fleet.ts";
 const sections=[
  {path:"/",name:"Resumen",group:"Dirección",mark:"01"},
  {path:"/clientes",name:"Clientes",group:"Comercial",mark:"02"},
@@ -92,9 +93,29 @@ function transportView(){
  table("Comparación de descuentos",["Descuento","Precio sin IVA","IVA supuesto","Total","Resultado económico","Política"],d.quotes.map(q=>[String(q.amounts.discountBps/100)+" %",euro(q.amounts.netPriceCents),euro(q.amounts.vatCents),euro(q.amounts.grossPriceCents),euro(q.internal.economicProfitCents),policies[q.internal.pricingPolicy]]))+
  '<p class="muted">Los ejemplos por debajo del mínimo requieren corregir el precio; no se pueden aprobar ni enviar desde esta interfaz. Los resultados excluyen impuestos sobre la renta y costes no modelados.</p><a href="/finanzas">Consultar previsión mensual de transporte</a></section>';
 }
+function fleetView(){
+ const d=demoFleet(),v=d.vehicle,r=d.request,a=d.scenarios[0].result,m=d.maintenance;
+ const kg=(n:number|null)=>n===null?"No disponible":n.toLocaleString("es-ES")+" kg";
+ const km=(n:number|null)=>n===null?"No disponible":n.toLocaleString("es-ES")+" km";
+ const amount=(n:number|null)=>n===null?"No disponible":euro(n);
+ const reasons:Record<string,string>={"payload-exceeded":"Carga superior a la capacidad","reservation-conflict":"Reserva incompatible","insurance-unknown":"Seguro sin verificar","maintenance-distance-due":"Límite de mantenimiento alcanzado","inspection-renewal-soon":"ITV próxima a vencer"};
+ const reason=(key:string)=>reasons[key]??"Requiere revisión ("+key+")";
+ const cats:Record<string,string>={preventive:"Preventivo",repair:"Reparación",tyres:"Neumáticos",inspection:"Inspección",other:"Otros"};
+ return '<p class="intro">Control de vehículos operativos, carga, documentación y mantenimiento. Escenarios ficticios; no constituyen autorización de circulación.</p>'+
+ '<section aria-labelledby="fleet-reference"><h2 id="fleet-reference">Ficha de vehículo de ejemplo</h2><p class="muted">'+e(v.id)+' · Servicio previsto el '+e(r.from)+' · 110 km y 600 kg de carga.</p><div class="metrics">'+
+ metric("Masa máxima del ejemplo",kg(v.grossMassKg),"Límite declarado del escenario")+metric("Carga útil declarada",kg(v.verifiedPayloadKg),"Dato ficticio, no ficha técnica verificada")+metric("Margen de carga",kg(a.payloadHeadroomKg),"Antes de otras restricciones")+metric("Odómetro previsto",km(a.projectedOdometerKm),"No modifica el kilometraje")+'</div>'+
+ table("Documentación y mantenimiento de referencia",["Concepto","Vencimiento o límite"],[["ITV",v.inspectionValidThrough??"No disponible"],["Seguro",v.insuranceValidThrough??"No disponible"],["Mantenimiento por fecha",v.maintenanceDueOn??"No disponible"],["Mantenimiento por kilometraje",km(v.maintenanceDueKm)]])+'</section>'+
+ '<section aria-labelledby="fleet-scenarios"><h2 id="fleet-scenarios">Disponibilidad y comprobaciones previas</h2><p class="muted">Cinco situaciones independientes para el mismo servicio de ejemplo. Una comprobación favorable no sustituye la revisión del permiso, la documentación real ni el estado del vehículo.</p>'+
+ table("Evaluación de escenarios",["Situación","Resultado","Motivos o avisos"],d.scenarios.map(s=>[s.label,s.result.readyForPlanning?"Apto para planificación":"Bloqueado", [...s.result.blockers,...s.result.warnings].map(reason).join(" · ")||"Sin avisos en la muestra"]))+'</section>'+
+ '<section aria-labelledby="fleet-history"><h2 id="fleet-history">Historial y reserva de mantenimiento</h2><p class="muted">Ejemplo independiente de noviembre de 2026: 4.000 km y reserva de 0,08 €/km. No corresponde a gastos reales ni acredita pagos.</p><div class="metrics">'+
+ metric("Coste registrado en la muestra",amount(m.actualCompletedCostCents),"Intervenciones completadas")+metric("Reserva acumulada",euro(m.budget.accruedReserveCents),"Estimación por kilometraje")+metric("Desviación de reserva",amount(m.budget.varianceCents),"Reserva menos coste registrado")+metric("Pendiente planificado",euro(m.plannedKnownCostCents),"No incluido en coste completado")+'</div>'+
+ table("Intervenciones ficticias",["Referencia","Fecha","Categoría","Estado","Importe"],d.records.map(x=>[x.id,x.on,cats[x.category],x.status==="completed"?"Completado":"Planificado",amount(x.costCents)]))+
+ '<p class="muted">Los importes desconocidos no se sustituyen por cero. No hay reservas, modificaciones del odómetro ni recordatorios reales habilitados.</p><a href="/transportes">Consultar costes y presupuestos de transporte</a></section>';
+}
 function content(path:DemoPath){
  if(path==="/")return overview();
  if(path==="/transportes")return transportView();
+ if(path==="/flota")return fleetView();
  if(path==="/finanzas")return financeView();
  if(path==="/clientes")return clientsView();
  if(path==="/oportunidades")return opportunitiesView();

@@ -1,0 +1,36 @@
+# Candidate: not installed/enabled. No public socket.
+[Unit]
+Description=Mobility Manager restricted loopback OAuth proxy
+After=network-online.target mobility-connection-gateway.service
+Wants=network-online.target
+Requires=mobility-connection-gateway.service
+StartLimitIntervalSec=0
+[Service]
+Type=simple
+User=mobility-proxy
+Group=mobility-proxy
+# Traversal of root:mobility-connection 0710 only; resource.json stays gateway-owned 0400.
+SupplementaryGroups=mobility-connection
+WorkingDirectory=/opt/mobility-proxy/app
+ExecStart=/opt/mobility-runtime/node/bin/node --experimental-strip-types /opt/mobility-proxy/app/src/runtime/private-proxy-runtime.ts
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=15s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryMax=192M
+CPUQuota=50%
+TasksMax=32
+[Install]
+WantedBy=multi-user.target

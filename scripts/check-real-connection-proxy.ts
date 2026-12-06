@@ -8,7 +8,7 @@ import {spawn} from "node:child_process";
 import {MobilityResourcePolicy} from "../src/auth/mcp-resource.ts";
 import {createPrivateConnectionIntrospector} from "../src/auth/private-connection-introspection.ts";
 import {startMobilityConnectionGateway} from "../src/mcp/oauth-http-lab.ts";
-import {startConnectionProxy} from "../src/runtime/connection-proxy.ts";
+import {startPrivateConnectionProxy} from "../src/runtime/connection-proxy.ts";
 import {origin,issuer,resource,clientId,scope,authorizationPath,tokenPath,asMetadataPath,metadataPath} from "../src/runtime/connection-routing.ts";
 if(process.env.GITHUB_ACTIONS!=="true"||process.env.RUNNER_ENVIRONMENT!=="github-hosted")throw Error("CI_ONLY");
 const home=process.env.HOME!;
@@ -33,7 +33,8 @@ try{
   const introspect=createPrivateConnectionIntrospector({clientId:resource,clientSecret:config.clientSecret,loadCa});
   const gateway=await startMobilityConnectionGateway(new MobilityResourcePolicy({resource,issuer,clientId,ownerSubject:config.subject,workspaceId:"ci-disposable"},{introspect,profile:"status"}));
   try{
-    const app=await startConnectionProxy({callback:config.callback,loadCa});
+    const app=await startPrivateConnectionProxy({callback:config.callback,loadCa});
+    require(app.port===18085);
     try{
       stage="AS_METADATA";
       const m=await call(app.port,asMetadataPath);status(m.status,200);require(JSON.parse(m.body).issuer===issuer);

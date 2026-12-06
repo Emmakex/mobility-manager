@@ -54,7 +54,7 @@ async function readBody(req:IncomingMessage){
   for await(const part of req){const b=Buffer.from(part);size+=b.length;if(size>MAX_BODY)throw Error("BODY_LIMIT");chunks.push(b);}
   return Buffer.concat(chunks);
 }
-export async function startConnectionProxy(config:Config,dispatch:Dispatch=forward){
+async function startPrivateProxy(config:Config,dispatch:Dispatch,port:0|18085){
   if(!validCallback(config.callback))throw Error("INVALID_CALLBACK");
   const callback=config.callback;
   let active=0;
@@ -92,8 +92,16 @@ export async function startConnectionProxy(config:Config,dispatch:Dispatch=forwa
     })().catch(()=>reply(res,400,"invalid_request"));
   });
   server.headersTimeout=5000;
-  // Ephemeral private port only in this candidate. No production entrypoint or external listener.
-  await new Promise<void>((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",()=>{server.off("error",fail);ok();});});
+  // Fixed candidate port or ephemeral lab, always bound to host loopback.
+  await new Promise<void>((ok,fail)=>{server.once("error",fail);server.listen(port,"127.0.0.1",()=>{server.off("error",fail);ok();});});
   const address=server.address();if(!address||typeof address==="string")throw Error("BIND_FAILED");
   return {port:address.port,close:async()=>{const closing=new Promise<void>((ok,fail)=>server.close(e=>e?fail(e):ok()));server.closeAllConnections();await closing;}};
+}
+
+export function startConnectionProxy(config:Config,dispatch:Dispatch=forward){
+  return startPrivateProxy(config,dispatch,0);
+}
+// No caller-selected upstream, address, dispatch or production port.
+export function startPrivateConnectionProxy(config:Config){
+  return startPrivateProxy(config,forward,18085);
 }

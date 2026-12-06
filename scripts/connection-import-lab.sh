@@ -38,3 +38,6 @@ fi
 grep -Fx DUAL_BACKUP_REQUIRED "$HOME/.mobility-legacy-backup-test.log"
 bash scripts/backup-private-identity.sh lab dual
 echo MOBILITY_DUAL_REALM_ENCRYPTED_RECOVERY_LAB_OK
+
+# Test the real proxy, fixed-port status gateway and isolated production-shaped Keycloak.
+node --experimental-strip-types scripts/check-real-connection-proxy.ts

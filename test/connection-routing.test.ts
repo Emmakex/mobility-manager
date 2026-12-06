@@ -20,7 +20,8 @@ test("exact callback and minimal public authorization metadata",()=>{
 });
 test("authorization and browser allowlist reject private, malformed and alternate routes",()=>{
   assert.equal(route("GET",auth())?.target,"issuer");
-  for(const over of <Record<string,string>[]>[{resource:origin},{scope:scope+" mobility:write"},{redirect_uri:cb+"/"},{code_challenge_method:"plain"},{client_id:"admin-cli"},{prompt:"login"}])assert.equal(route("GET",auth(over)),null);
+  const invalidAuthorization:Record<string,string>[]=[{resource:origin},{scope:scope+" mobility:write"},{redirect_uri:cb+"/"},{code_challenge_method:"plain"},{client_id:"admin-cli"},{prompt:"login"}];
+  for(const over of invalidAuthorization)assert.equal(route("GET",auth(over)),null);
   assert.equal(route("GET",auth()+"&resource="+encodeURIComponent(resource)),null);
   assert.equal(route("POST",realm+"/login-actions/authenticate?client_id="+clientId+"&tab_id=fixture&session_code=fixture")?.kind,"login");
   assert.equal(route("GET",realm+"/login-actions/required-action?client_id="+clientId+"&tab_id=fixture&execution=CONFIGURE_TOTP")?.target,"issuer");
@@ -34,7 +35,8 @@ test("token and revocation forms enforce confidential client, resource, exact ca
   const code={grant_type:"authorization_code",code:"fixture",code_verifier:"a".repeat(43),redirect_uri:cb,resource};
   const form=(v:Record<string,string>)=>new URLSearchParams(v).toString();
   assert.equal(validOAuthForm("token",form(code),cb,basic),true);
-  for(const over of <Record<string,string>[]>[{grant_type:"password"},{resource:origin},{redirect_uri:cb+"/"},{code_verifier:"short"},{client_id:"admin-cli"},{client_secret:"fake"},{scope:"mobility:write"}])assert.equal(validOAuthForm("token",form({...code,...over}),cb,basic),false);
+  const invalidGrant:Record<string,string>[]=[{grant_type:"password"},{resource:origin},{redirect_uri:cb+"/"},{code_verifier:"short"},{client_id:"admin-cli"},{client_secret:"fake"},{scope:"mobility:write"}];
+  for(const over of invalidGrant)assert.equal(validOAuthForm("token",form({...code,...over}),cb,basic),false);
   assert.equal(validOAuthForm("token",form(code)+"&resource="+encodeURIComponent(resource),cb,basic),false);
   assert.equal(validOAuthForm("token",form(code),cb,undefined),false);
   assert.equal(validOAuthForm("token",form(code),cb,"Basic "+Buffer.from(resource+":"+"a".repeat(64)).toString("base64")),false);

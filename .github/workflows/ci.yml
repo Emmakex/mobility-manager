@@ -109,5 +109,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.16.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: bash -n scripts/import-private-connection-realm.sh && bash -n scripts/connection-import-lab.sh
       - run: bash scripts/connection-import-lab.sh

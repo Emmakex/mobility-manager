@@ -5,13 +5,13 @@ set -Eeuo pipefail
 export LC_ALL=C
 EDGE=kairoseth-edge-caddy
 echo "=== MOBILITY PROXY PORT ==="
-for port in 18083 18084 18085 18446; do
+for port in 18083 18084 18085 18086 18446; do
   addresses="$(ss -H -ltn "sport = :$port" | awk '{print $4}')"
   printf 'tcp[%s]: %s\n' "$port" "${addresses:-free}"
 done
 [[ "$(ss -H -ltn 'sport = :18083' | awk '{print $4}')" == 127.0.0.1:18083 ]]
 [[ "$(ss -H -ltn 'sport = :18446' | awk '{print $4}')" == 127.0.0.1:18446 ]]
-if [[ -z "$(ss -H -ltn 'sport = :18085')" ]]; then echo MOBILITY_PROXY_PORT_AVAILABLE; else echo MOBILITY_PROXY_PORT_OCCUPIED; fi
+if [[ -z "$(ss -H -ltn 'sport = :18086')" ]]; then echo MOBILITY_PROXY_PORT_AVAILABLE; else echo MOBILITY_PROXY_PORT_OCCUPIED; fi
 echo "=== EXISTING SERVICES ==="
 for unit in mobility-crm-health.service mobility-connection-gateway.service "mobility-tls-renewal@$(id -un).timer"; do
   printf '%s: ' "$unit"; systemctl is-active "$unit"

@@ -10,7 +10,7 @@ AS_META="/.well-known/oauth-authorization-server"+REALM
 def require(v):
     if not v:raise ValueError("CHECK_FAILED")
 def call(path,post=False,token=False,host=HOST):
-    conn=http.client.HTTPConnection("127.0.0.1",18085,timeout=10)
+    conn=http.client.HTTPConnection("127.0.0.1",18086,timeout=10)
     headers={"Host":host,"Accept":"application/json, text/event-stream"}
     body=None
     if post:
@@ -34,7 +34,7 @@ def main():
     s,h,_=call("/mcp",post=True,token=True);require(s==401 and 'error="invalid_token"' in h)
     for p in ("/admin","/realms/master/.well-known/openid-configuration","/realms/mobility-workload/protocol/openid-connect/token",REALM+"/protocol/openid-connect/token/introspect",REALM+"/account",REALM+"/login-actions/registration"):
         require(call(p)[0]==404 and call(p,post=True)[0]==404)
-    require(call(AS_META,host="127.0.0.1:18085")[0]==403)
+    require(call(AS_META,host="127.0.0.1:18086")[0]==403)
     print("MOBILITY_PRIVATE_PROXY_NEGATIVE_CHECKS_OK")
 if __name__=="__main__":
     try:main()

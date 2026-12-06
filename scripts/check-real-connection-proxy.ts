@@ -34,7 +34,7 @@ try{
   const gateway=await startMobilityConnectionGateway(new MobilityResourcePolicy({resource,issuer,clientId,ownerSubject:config.subject,workspaceId:"ci-disposable"},{introspect,profile:"status"}));
   try{
     const app=await startPrivateConnectionProxy({callback:config.callback,loadCa});
-    require(app.port===18085);
+    require(app.port===18086);
     try{
       stage="AS_METADATA";
       const m=await call(app.port,asMetadataPath);status(m.status,200);require(JSON.parse(m.body).issuer===issuer);

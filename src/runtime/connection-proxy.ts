@@ -54,7 +54,7 @@ async function readBody(req:IncomingMessage){
   for await(const part of req){const b=Buffer.from(part);size+=b.length;if(size>MAX_BODY)throw Error("BODY_LIMIT");chunks.push(b);}
   return Buffer.concat(chunks);
 }
-async function startPrivateProxy(config:Config,dispatch:Dispatch,port:0|18085){
+async function startPrivateProxy(config:Config,dispatch:Dispatch,port:0|18086){
   if(!validCallback(config.callback))throw Error("INVALID_CALLBACK");
   const callback=config.callback;
   let active=0;
@@ -103,5 +103,5 @@ export function startConnectionProxy(config:Config,dispatch:Dispatch=forward){
 }
 // No caller-selected upstream, address, dispatch or production port.
 export function startPrivateConnectionProxy(config:Config){
-  return startPrivateProxy(config,forward,18085);
+  return startPrivateProxy(config,forward,18086);
 }

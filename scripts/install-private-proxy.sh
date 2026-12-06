@@ -35,7 +35,7 @@ for path in /opt/mobility-proxy "$DIR/proxy-callback.json" "/etc/systemd/system/
 done
 if getent passwd "$NAME" >/dev/null || getent group "$NAME" >/dev/null; then fail PROXY_IDENTITY_ALREADY_EXISTS; fi
 [[ "$(systemctl show "$UNIT" -p LoadState --value)" == not-found ]] || fail PROXY_UNIT_ALREADY_EXISTS
-[[ -z "$(ss -H -ltn 'sport = :18085')" ]] || fail PROXY_PORT_BUSY
+[[ -z "$(ss -H -ltn 'sport = :18086')" ]] || fail PROXY_PORT_BUSY
 [[ "$(ss -H -ltn 'sport = :18083' | awk '{print $4}')" == 127.0.0.1:18083 ]] || fail GATEWAY_BIND_MISMATCH
 [[ "$(ss -H -ltn 'sport = :18446' | awk '{print $4}')" == 127.0.0.1:18446 ]] || fail ISSUER_BIND_MISMATCH
 [[ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge 2097152 ]] || fail PROXY_MEMORY_HEADROOM
@@ -101,7 +101,7 @@ for i in $(seq 1 30); do
   sleep 2
 done
 [[ "$READY" == 1 ]] || fail PROXY_LISTENER_NOT_READY
-[[ "$(ss -H -ltn 'sport = :18085' | awk '{print $4}')" == 127.0.0.1:18085 ]] || fail PROXY_BIND_MISMATCH
+[[ "$(ss -H -ltn 'sport = :18086' | awk '{print $4}')" == 127.0.0.1:18086 ]] || fail PROXY_BIND_MISMATCH
 python3 "$APP/scripts/check-private-proxy.py"
 for unit in "$UNIT" "$GATEWAY" "$HEALTH" "$TIMER"; do systemctl is-active --quiet "$unit"; done
 [[ "$(systemctl show "$UNIT" -p UnitFileState --value)" == disabled ]] || fail PROXY_BOOT_ENABLEMENT_UNEXPECTED

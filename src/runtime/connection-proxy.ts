@@ -1,0 +1,93 @@
+// Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+// Private loopback proxy candidate. No credential storage, no public bind.
+import {createServer,request as httpRequest,type IncomingMessage,type IncomingHttpHeaders,type ServerResponse} from "node:http";
+import {request as httpsRequest} from "node:https";
+import {X509Certificate} from "node:crypto";
+import {origin,selectRoute,validCallback,validOAuthForm,authorizationMetadata,type Route} from "./connection-routing.ts";
+const HOST=new URL(origin).host,MAX_BODY=65536,MAX_RESPONSE=4*1024*1024;
+type Config=Readonly<{callback:string;loadCa:()=>Promise<string>}>;
+type Forward=Readonly<{route:Route;method:string;headers:IncomingHttpHeaders;body:Buffer;ca?:string}>;
+type Dispatch=(input:Forward,res:ServerResponse)=>Promise<void>;
+function reply(res:ServerResponse,status:number,error:string){
+  if(res.destroyed||res.headersSent){res.destroy();return;}
+  res.writeHead(status,{"content-type":"application/json","cache-control":"no-store"});res.end(JSON.stringify({error}));
+}
+function copy(headers:IncomingHttpHeaders,names:readonly string[]){
+  const out:IncomingHttpHeaders={};
+  for(const name of names)if(headers[name]!==undefined)out[name]=headers[name];
+  return out;
+}
+export function trustedCa(ca:string,now=Date.now()){
+  if(ca.length>32768||!/^-----BEGIN CERTIFICATE-----\r?\n[\s\S]+?\r?\n-----END CERTIFICATE-----\s*$/.test(ca)||(ca.match(/-----BEGIN /g)??[]).length!==1)throw Error("INVALID_CA");
+  const cert=new X509Certificate(ca);
+  if(cert.checkIP("127.0.0.1")!=="127.0.0.1"||!cert.verify(cert.publicKey)||!Number.isFinite(now)||Date.parse(cert.validFrom)>now||Date.parse(cert.validTo)<=now)throw Error("INVALID_CA");
+  return ca;
+}
+function forward(input:Forward,res:ServerResponse):Promise<void>{
+  return new Promise((resolve,reject)=>{
+    const callback=(up:IncomingMessage)=>{
+      const h=copy(up.headers,["content-type","content-length","content-encoding","location","set-cookie","www-authenticate","allow","content-security-policy","x-frame-options","x-content-type-options","referrer-policy","mcp-protocol-version","mcp-session-id","etag","last-modified"]);
+      if(input.route.target==="mcp")delete h["set-cookie"];
+      h["cache-control"]="no-store";
+      if(Number(h["content-length"]??0)>MAX_RESPONSE){up.destroy();reject(Error("RESPONSE_LIMIT"));return;}
+      res.writeHead(up.statusCode??502,h);
+      let count=0;
+      up.on("data",chunk=>{count+=chunk.length;if(count>MAX_RESPONSE){up.destroy();res.destroy();}});
+      up.on("error",reject);up.on("aborted",()=>reject(Error("RESPONSE_ABORTED")));up.on("end",resolve);
+      up.pipe(res);
+    };
+    const opts={hostname:"127.0.0.1",method:input.method,path:input.route.path,headers:input.headers,agent:false as const,signal:AbortSignal.timeout(15000)};
+    const req=input.route.target==="mcp"?httpRequest({...opts,port:18083},callback):httpsRequest({...opts,port:18446,ca:input.ca,rejectUnauthorized:true},callback);
+    req.on("error",reject);
+    res.once("close",()=>{req.destroy();resolve();});
+    req.end(input.body);
+  });
+}
+async function readBody(req:IncomingMessage){
+  const chunks:Buffer[]=[];let size=0;
+  for await(const part of req){const b=Buffer.from(part);size+=b.length;if(size>MAX_BODY)throw Error("BODY_LIMIT");chunks.push(b);}
+  return Buffer.concat(chunks);
+}
+export async function startConnectionProxy(config:Config,dispatch:Dispatch=forward){
+  if(!validCallback(config.callback))throw Error("INVALID_CALLBACK");
+  const callback=config.callback;
+  let active=0;
+  const server=createServer({requestTimeout:10000,maxHeaderSize:16384},(req,res)=>{
+    if(req.socket.remoteAddress!=="127.0.0.1"||req.headers.host!==HOST){reply(res,403,"forbidden");return;}
+    if(active>=16){reply(res,503,"busy");return;}
+    active++;res.once("close",()=>active--);
+    void (async()=>{
+      for(const field of ["host","authorization","content-type","origin"]){
+        if(req.rawHeaders.filter((v,i)=>i%2===0&&v.toLowerCase()===field).length>1){reply(res,400,"invalid_request");return;}
+      }
+      const route=selectRoute(req.method??"",req.url??"",callback);
+      if(!route){reply(res,404,"not_found");return;}
+      const method=req.method!;
+      if(Number(req.headers["content-length"]??0)>MAX_BODY){reply(res,413,"body_limit");return;}
+      let body:Buffer;
+      try{body=await readBody(req);}catch{reply(res,413,"body_limit");return;}
+      if(method!=="POST"&&body.length){reply(res,400,"invalid_request");return;}
+      if(route.target==="metadata"){
+        res.writeHead(200,{"content-type":"application/json","cache-control":"no-store"});res.end(JSON.stringify(authorizationMetadata()));return;
+      }
+      if(route.kind){
+        if(!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(req.headers["content-type"]??"")){reply(res,415,"invalid_request");return;}
+        if(route.kind!=="login"&&!validOAuthForm(route.kind,new TextDecoder("utf-8",{fatal:true}).decode(body),callback,req.headers.authorization)){reply(res,400,"invalid_request");return;}
+      }
+      const mcp=route.target==="mcp";
+      const names=mcp?["accept","authorization","content-type","origin","mcp-protocol-version","mcp-session-id","last-event-id"]:
+        route.kind==="token"||route.kind==="revoke"?["accept","authorization","content-type"]:
+          ["accept","accept-language","content-type","cookie","origin","referer","user-agent"];
+      const headers=copy(req.headers,names);
+      headers.host=HOST;
+      if(method==="POST")headers["content-length"]=String(body.length);
+      const ca=mcp?undefined:trustedCa(await config.loadCa());
+      try{await dispatch({route,method,headers,body,ca},res);}catch{reply(res,502,"upstream_unavailable");}
+    })().catch(()=>reply(res,400,"invalid_request"));
+  });
+  server.headersTimeout=5000;
+  // Ephemeral private port only in this candidate. No production entrypoint or external listener.
+  await new Promise<void>((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",()=>{server.off("error",fail);ok();});});
+  const address=server.address();if(!address||typeof address==="string")throw Error("BIND_FAILED");
+  return {port:address.port,close:async()=>{const closing=new Promise<void>((ok,fail)=>server.close(e=>e?fail(e):ok()));server.closeAllConnections();await closing;}};
+}

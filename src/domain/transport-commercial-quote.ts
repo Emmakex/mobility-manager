@@ -41,7 +41,7 @@ export function draftTransportQuote(x:CommercialQuoteInput){
   const floor=up(cost*10000n,10000n-minimum);
   const suggested=BigInt(operation.suggestedPriceCents);
   // Exact floor check, independent of rounded displayed percentages.
-  const policy=net<floor?"below-minimum":net<suggested?"below-target":"meets-target";
+  const policy: "below-minimum"|"below-target"|"meets-target"=net<floor?"below-minimum":net<suggested?"below-target":"meets-target";
   const vatAmount=(net*vat+5000n)/10000n;
   // Maximum permitted whole basis-point discount for this specific list price.
   // Because discount rounds half-up, test against the rounded amount, not nominal percentage.

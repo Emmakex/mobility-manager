@@ -3,7 +3,7 @@
 mobility.kairoseth.com {
     root * /etc/caddy/sites/.mobility-demo
     header {
-        Content-Security-Policy "default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        Content-Security-Policy "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
         X-Content-Type-Options nosniff
         Cache-Control no-store
         Referrer-Policy no-referrer
@@ -23,7 +23,7 @@ mobility.kairoseth.com {
         rewrite * {path}.html
         file_server
     }
-    @css path /dashboard.css
+    @css path /dashboard.css /transport-calculator.js /transport-quote.js /transport-operation.js /transport-finance.js
     handle @css {
         file_server
     }

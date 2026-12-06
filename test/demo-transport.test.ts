@@ -22,5 +22,5 @@ test("all quotes remain synthetic drafts and require review",()=>{
 test("transport view discloses assumptions and all three pricing outcomes",()=>{
  const html=renderDemoDashboard("/transportes","public-demo");
  for(const term of ["Datos sintéticos","Hipótesis ficticias","Coste completo","Precio mínimo comercial","Cumple objetivo","Revisar margen","Por debajo del mínimo","IVA del 21 % supuesto"])assert.ok(html.includes(term),term);
- assert.match(html,/<caption>/);assert.match(html,/href="\/finanzas"/);assert.doesNotMatch(html,/<script|<form|<button/);
+ assert.match(html,/<caption>/);assert.match(html,/href="\/finanzas"/);assert.doesNotMatch(html,/<form/);assert.match(html,/src="\/transport-calculator.js"/);
 });

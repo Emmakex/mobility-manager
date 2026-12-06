@@ -4,14 +4,14 @@ import {mkdtempSync,rmSync,readFileSync,readdirSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {exportStaticDemo,publicDemoPaths} from "../src/ui/static-demo.ts";
-test("exports exactly nine synthetic pages and one stylesheet without overwrites",t=>{
+test("exports exactly nine synthetic pages, one stylesheet and four calculator modules without overwrites",t=>{
  const p=mkdtempSync(join(tmpdir(),"mobility-static-"));t.after(()=>rmSync(p,{recursive:true,force:true}));
  const target=join(p,"release");const names=exportStaticDemo(target);
- assert.equal(names.length,10);assert.deepEqual(names,readdirSync(target).sort());
+ assert.equal(names.length,14);assert.deepEqual(names,readdirSync(target).sort());
  for(const path of publicDemoPaths){
    const html=readFileSync(join(target,path==="/"?"index.html":path.slice(1)+".html"),"utf8");
    assert.match(html,/Demostración pública/);assert.match(html,/Sin conexión al CRM real/);
-   assert.doesNotMatch(html,/<script|<form|<button/);
+   if(path==="/transportes"){assert.match(html,/src="\/transport-calculator.js"/);assert.doesNotMatch(html,/<form/);}else assert.doesNotMatch(html,/<script|<form|<button/);
    assert.ok(html.includes('href="'+path+'" aria-current="page"'));
  }
  assert.throws(()=>exportStaticDemo(target));

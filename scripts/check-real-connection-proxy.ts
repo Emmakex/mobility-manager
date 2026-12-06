@@ -4,6 +4,7 @@ import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {request} from "node:http";
 import {randomBytes,createHash} from "node:crypto";
+import {spawn} from "node:child_process";
 import {MobilityResourcePolicy} from "../src/auth/mcp-resource.ts";
 import {createPrivateConnectionIntrospector} from "../src/auth/private-connection-introspection.ts";
 import {startMobilityConnectionGateway} from "../src/mcp/oauth-http-lab.ts";
@@ -72,6 +73,11 @@ try{
       require((await call(app.port,tokenPath,{"content-type":"application/x-www-form-urlencoded",authorization:basic},"grant_type=password")).status===400);
       console.log("MOBILITY_REAL_PROXY_FORBIDDEN_ROUTES_OK");
       console.log("MOBILITY_REAL_DISABLED_OWNER_PROXY_SMOKE_OK");
+      stage="DISPOSABLE_ENROLLMENT";
+      await new Promise<void>((ok,fail)=>{
+        const child=spawn("python3",["scripts/connection-enrollment-lab.py",String(app.port)],{stdio:["ignore","inherit","inherit"]});
+        child.once("error",fail);child.once("exit",code=>code===0?ok():fail(Error("ENROLLMENT_FAILED")));
+      });
     }finally{await app.close();}
   }finally{await gateway.close();}
 }catch{console.error("MOBILITY_REAL_PROXY_CHECK_FAILED_STAGE="+stage);process.exitCode=1;}

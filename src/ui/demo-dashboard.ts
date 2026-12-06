@@ -7,6 +7,7 @@ import {demoTransport} from "./demo-transport.ts";
 import {calculatorFields} from "./transport-calculator.ts";
 import {demoFleet} from "./demo-fleet.ts";
 import {demoInventory} from "./demo-inventory.ts";
+import {demoAgenda} from "./demo-agenda.ts";
 const sections=[
  {path:"/",name:"Resumen",group:"Dirección",mark:"01"},
  {path:"/clientes",name:"Clientes",group:"Comercial",mark:"02"},
@@ -133,6 +134,19 @@ function inventoryView(){
  table("Resultado ilustrativo de cierre",["Modalidad","Ingreso empresarial sin IVA","Contribución estimada","Pendiente de cobro"],d.sales.map((s,n)=>[n===0?"Propio":"Intermediación",euro(s.companyRevenueCents),euro(s.estimatedContributionCents),euro(s.receivable.outstandingCents)]))+
  '<p class="muted">La comisión no es el precio del vehículo de terceros. La contribución no es beneficio neto fiscal. Ninguna propuesta modifica el stock ni genera facturas o pagos.</p><a href="/finanzas">Consultar ejemplos financieros independientes</a></section>';
 }
+function agendaView(){
+ const d=demoAgenda();
+ const reasons:Record<string,string>={"resource-conflict":"Conflicto de recurso o margen insuficiente","availability-unknown":"Disponibilidad desconocida","snapshot-stale":"Datos de disponibilidad antiguos","coverage-incomplete":"Cobertura insuficiente"};
+ const label=(key:string)=>reasons[key]??"Requiere revisión ("+key+")";
+ return '<p class="intro">Planificación de transporte, compraventa y tareas empresariales. Demostración sin conexión a Google Calendar ni disponibilidad real.</p>'+
+ '<section aria-labelledby="agenda-summary"><h2 id="agenda-summary">Resumen de planificación</h2><p class="muted">Simulación fija del 6 de diciembre de 2026 para el 10 de diciembre de 2026, zona Europe/Madrid. Las alternativas se evalúan por separado frente a una muestra de ocupación; no son una agenda confirmada ni se reservan entre sí.</p><div class="metrics">'+
+ metric("Escenarios evaluados",String(d.scenarios.length),"Alternativas independientes")+metric("Elegibles para revisión",String(d.eligibleCount),"No equivale a disponibilidad real")+metric("Bloqueados",String(d.blockedCount),"No se permite continuar en el ejemplo")+metric("Margen mínimo",String(d.minimumGapMinutes)+" min","Antes y después de cada actividad")+'</div></section>'+
+ '<section aria-labelledby="agenda-busy"><h2 id="agenda-busy">Ocupación ficticia de referencia</h2><p class="muted">Intervalos UTC de la muestra. Las propuestas de abajo muestran hora local de Madrid con su desplazamiento UTC.</p>'+
+ table("Recursos ocupados en el ejemplo",["Referencia","Recurso","Inicio UTC","Fin UTC"],d.snapshot.busy.map(b=>[b.id,b.resource==="operator"?"Conductor / gestor":"Vehículo "+b.vehicleId,b.startUtc,b.endUtc]))+'</section>'+
+ '<section aria-labelledby="agenda-proposals"><h2 id="agenda-proposals">Propuestas de planificación</h2>'+
+ table("Evaluación independiente de propuestas",["Actividad","Inicio local","Fin local","Duración","Resultado","Motivos"],d.scenarios.map(s=>[s.label,s.result.startLocal,s.result.endLocal,String(s.result.durationMinutes)+" min",s.result.eligibleForLocalReview?"Elegible para revisión":"Bloqueado",s.result.blockers.map(label).join(" · ")||"Sin bloqueos en la muestra"]))+
+ '<p class="muted">El cálculo utiliza tiempos UTC y visualiza Europe/Madrid, incluyendo el desplazamiento horario. No se ha consultado ningún calendario real; no hay eventos, reservas ni notificaciones creados. La disponibilidad real y los vencimientos requieren revisión independiente.</p><a href="/flota">Consultar flota y mantenimiento</a> · <a href="/transportes">Consultar planificación de transporte</a></section>';
+}
 function content(path:DemoPath){
  if(path==="/")return overview();
  if(path==="/transportes")return transportView();
@@ -141,6 +155,7 @@ function content(path:DemoPath){
  if(path==="/clientes")return clientsView();
  if(path==="/oportunidades")return opportunitiesView();
  if(path==="/inventario")return inventoryView();
+ if(path==="/agenda")return agendaView();
  return '<p class="intro">'+e(descriptions[path]??"")+'</p><section class="notice" aria-labelledby="unavailable"><h2 id="unavailable">Módulo aún no conectado</h2><p>El núcleo de negocio está desarrollado en laboratorio. Esta vista no dispone de datos reales ni acciones habilitadas.</p><a href="/">Volver al resumen</a></section>';
 }
 export function renderDemoDashboard(path:DemoPath,publication:"local"|"public-demo"="local"){

@@ -15,7 +15,7 @@ test("data pages render semantic tables and navigation",()=>{
  }
 });
 test("unconnected pages are explicit and offer no executable actions",()=>{
- for(const path of ["/agenda","/revisiones"] as const){
+ for(const path of ["/revisiones"] as const){
    const html=renderDemoDashboard(path);assert.match(html,/Módulo aún no conectado/);assert.doesNotMatch(html,/<form|<button|<script/);
  }
 });

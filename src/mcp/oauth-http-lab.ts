@@ -2,8 +2,9 @@
 // Loopback-only stateless MCP transport. No live reader or public bind option.
 import {createServer,type IncomingMessage,type ServerResponse} from "node:http";
 import {StreamableHTTPServerTransport} from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import {createSyntheticServer} from "./server.ts";
+import {createSyntheticServer,createReaderServer} from "./server.ts";
 import {createStatusServer} from "./status-server.ts";
+import type {CrmReader} from "../crm/reader.ts";
 import type {MobilityResourcePolicy} from "../auth/mcp-resource.ts";
 const MAX_BODY=65536;
 const methods=new Set(["initialize","notifications/initialized","ping","tools/list","tools/call"]);
@@ -14,9 +15,10 @@ async function parse(req:IncomingMessage){
   for await(const part of req){const b=Buffer.isBuffer(part)?part:Buffer.from(part);size+=b.length;if(size>MAX_BODY)throw Error("BODY_LIMIT");chunks.push(b);}
   return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks))) as unknown;
 }
-async function startProtectedHttp(policy:MobilityResourcePolicy,deployment:boolean,readDashboard?:()=>Promise<Record<string,unknown>>){
+async function startProtectedHttp(policy:MobilityResourcePolicy,deployment:boolean,readDashboard?:()=>Promise<Record<string,unknown>>,records?:CrmReader){
+  if((policy.profile==="records")!==Boolean(records))throw Error("INVALID_RECORDS_PROFILE");
   if((policy.profile==="dashboard")!==Boolean(readDashboard))throw Error("INVALID_DASHBOARD_PROFILE");
-  if(deployment&&((policy.profile!=="status"&&policy.profile!=="dashboard")||policy.metadata().resource!=="https://mobility.kairoseth.com/mcp"||
+  if(deployment&&((policy.profile!=="status"&&policy.profile!=="dashboard"&&policy.profile!=="records")||policy.metadata().resource!=="https://mobility.kairoseth.com/mcp"||
     policy.metadata().authorization_servers[0]!=="https://mobility.kairoseth.com/realms/mobility-connection"))throw Error("INVALID_CONNECTION_DEPLOYMENT_PROFILE");
   let host=deployment?"mobility.kairoseth.com":"",inFlight=0;
   const path=new URL(policy.metadataUrl).pathname;
@@ -53,7 +55,7 @@ async function startProtectedHttp(policy:MobilityResourcePolicy,deployment:boole
         }
         const auth=await policy.authorize(req.headers.authorization,tool);
         if(!auth.ok){deny(auth);return;}
-        const mcp=policy.profile==="dashboard"?createStatusServer(readDashboard):policy.profile==="status"?createStatusServer():createSyntheticServer();
+        const mcp=policy.profile==="records"?createReaderServer(records!,true):policy.profile==="dashboard"?createStatusServer(readDashboard):policy.profile==="status"?createStatusServer():createSyntheticServer();
         const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
         const close=()=>{void mcp.close().catch(()=>{});};
         res.once("close",close);
@@ -72,7 +74,9 @@ async function startProtectedHttp(policy:MobilityResourcePolicy,deployment:boole
     close:async()=>{await new Promise<void>((resolve,reject)=>{server.close(e=>e?reject(e):resolve());server.closeAllConnections();});}};
 }
 
-export function startMobilityOAuthLab(policy:MobilityResourcePolicy,readDashboard?:()=>Promise<Record<string,unknown>>){return startProtectedHttp(policy,false,readDashboard);}
+export function startMobilityOAuthLab(policy:MobilityResourcePolicy,readDashboard?:()=>Promise<Record<string,unknown>>,records?:CrmReader){return startProtectedHttp(policy,false,readDashboard,records);}
 // Fixed private port and canonical Host. This entrypoint cannot select business tools.
 export async function startMobilityConnectionGateway(policy:MobilityResourcePolicy){if(policy.profile!=="status")throw Error("INVALID_CONNECTION_DEPLOYMENT_PROFILE");return startProtectedHttp(policy,true);}
 export async function startMobilityDashboardGateway(policy:MobilityResourcePolicy,reader:()=>Promise<Record<string,unknown>>){if(policy.profile!=="dashboard")throw Error("INVALID_DASHBOARD_PROFILE");return startProtectedHttp(policy,true,reader);}
+
+export async function startMobilityRecordsGateway(policy:MobilityResourcePolicy,reader:CrmReader){if(policy.profile!=="records")throw Error("INVALID_RECORDS_PROFILE");return startProtectedHttp(policy,true,undefined,reader);}

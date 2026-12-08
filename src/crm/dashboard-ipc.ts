@@ -6,7 +6,7 @@ import {DASHBOARD_LABELS,RECORD_CAPACITY} from "./schema.ts";
 import {CrmReadError} from "./reader.ts";
 export const DASHBOARD_SOCKET="/run/mobility-crm-dashboard.sock";
 const MAX=32768;
-const number=z.number().int().safe();
+const number=z.number().int();
 const metric=z.object({label:z.string(),transport:number,automotive:number.nullable(),total:number}).strict();
 const finance=z.object({line:z.string(),revenueCents:number,directCostCents:number,directMarginCents:number,overheadCents:number,operatingEstimateCents:number}).strict();
 const warnings=["Only formula sentinel presence checked","Snapshot spans multiple requests; concurrent edits may affect consistency","Operating result excludes tax, depreciation and owner remuneration"];
@@ -35,7 +35,7 @@ export async function readDashboardSocket(socketPath=DASHBOARD_SOCKET):Promise<R
       res.on("error",reject);res.on("aborted",()=>reject(Error()));
       res.on("end",()=>{try{resolve(parseDashboard(JSON.parse(Buffer.concat(chunks).toString("utf8"))));}catch(e){reject(e);}});
     });
-    const timer=setTimeout(()=>req.destroy(Error("IPC_TIMEOUT")),45000);
+    const timer=setTimeout(()=>req.destroy(Error("IPC_TIMEOUT")),12000);
     req.once("close",()=>clearTimeout(timer));req.once("error",reject);req.end();
   });}catch{throw new CrmReadError("CRM_DASHBOARD_UNAVAILABLE");}
 }

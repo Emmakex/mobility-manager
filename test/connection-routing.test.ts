@@ -47,3 +47,15 @@ test("token and revocation forms enforce confidential client, resource, exact ca
   assert.equal(validOAuthForm("revoke",form({token:"fixture",token_type_hint:"refresh_token"}),cb,basic),true);
   assert.equal(validOAuthForm("revoke",form({token:"fixture",token_type_hint:"other"}),cb,basic),false);
 });
+
+test("observed ChatGPT scope request is narrowed, not granted offline or OIDC access",()=>{
+  const requested="openid offline_access mobility:read";
+  const accepted=route("GET",auth({scope:requested}));
+  assert.equal(accepted?.target,"issuer");
+  assert.equal(new URL(accepted!.path,origin).searchParams.get("scope"),scope);
+  assert.equal(new URL(accepted!.path,origin).searchParams.get("state"),authParams.state);
+  for(const other of ["openid","offline_access","openid offline_access",requested+" mobility:write",requested+" profile",requested+" offline_access","mobility:read offline_access",""])assert.equal(route("GET",auth({scope:other})),null);
+  assert.equal(route("GET",auth({scope:requested})+"&scope=mobility%3Aread"),null);
+  assert.equal(route("GET",auth({scope:requested,resource:origin})),null);
+  assert.equal(route("GET",auth({scope:requested,code_challenge_method:"plain"})),null);
+});

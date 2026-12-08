@@ -39,7 +39,15 @@ export function selectRoute(method:string,url:string,callback:string):Route|null
   const p=u.pathname;
   if(!u.search&&((p==="/mcp"&&["GET","POST","DELETE"].includes(method))||(p===metadataPath&&method==="GET")))return {target:"mcp",path:p};
   if(method==="GET"&&p===asMetadataPath&&!u.search)return {target:"metadata",path:p};
-  if(method==="GET"&&p===authorizationPath&&checkAuthorizationEntry(u.searchParams,resource,callback)===null)return {target:"issuer",path:p+u.search};
+  if(method==="GET"&&p===authorizationPath){
+    // ChatGPT requests OIDC/offline scopes even when only the MCP resource scope is advertised.
+    // Negotiate only the existing read scope; never forward offline_access or additional claims.
+    const params=u.searchParams;
+    if(params.getAll("scope").length===1&&params.get("scope")==="openid offline_access mobility:read"){
+      params.set("scope",scope);
+    }
+    if(checkAuthorizationEntry(params,resource,callback)===null)return {target:"issuer",path:p+u.search};
+  }
   if(method==="GET"&&!u.search&&[realm+"/.well-known/openid-configuration",oidc+"certs"].includes(p))return {target:"issuer",path:p};
   // Only login/common static resources, not the administrative or account-console themes.
   if(method==="GET"&&/^\/resources\/[A-Za-z0-9_-]+\/(?:login|common)\/[A-Za-z0-9_./-]+$/.test(p)&&p.split("/").every(x=>x!=="."&&x!==".."))return {target:"issuer",path:p+u.search};

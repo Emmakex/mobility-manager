@@ -48,10 +48,10 @@ export async function startPrivateWebLab(o:Options){
          const q=new URLSearchParams(path.slice("/app/callback?".length));
          const keys=[...q.keys()];
          // Keycloak authorization-code responses can also contain session_state.
-         // It is optional, validated but never used as application authentication.
+         // OIDC session_state is opaque, not necessarily a UUID. Bound it and never use it for authentication.
          const sessionState=q.get("session_state");
          if(keys.length<3||keys.length>4||new Set(keys).size!==keys.length||keys.some(k=>!["code","state","iss","session_state"].includes(k))||!["code","state","iss"].every(k=>q.has(k)))throw Error("LOGIN_INVALID_CALLBACK_FIELDS");
-         if(sessionState!==null&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionState))throw Error("LOGIN_INVALID_SESSION_STATE");
+         if(sessionState!==null&&(sessionState.length<1||sessionState.length>1024||!/^[\x21-\x7e]+$/.test(sessionState)))throw Error("LOGIN_INVALID_SESSION_STATE");
          const id=await o.sessions.complete(readCookie(req,LOGIN),q.get("state"),q.get("code"),q.get("iss"));
          o.sessions.logout(token);
          send(res,303,"",{location:"/app","set-cookie":[cookie(LOGIN,"",0,true),cookie(SESSION,id,900)]});return;

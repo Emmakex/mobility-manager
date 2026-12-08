@@ -29,13 +29,17 @@ export function privateIssuerTls(ca:string){
   return {ca:trustedCa(ca),rejectUnauthorized:true as const,servername:"",
     checkServerIdentity:(_host:string,cert:Parameters<typeof checkServerIdentity>[1])=>checkServerIdentity("127.0.0.1",cert)};
 }
+// Preserve same-origin only on authenticated app documents, never OAuth callbacks or redirects.
+export function webReferrerPolicy(path:string,method:string,status:number,upstream:unknown){
+  return method==="GET"&&(status===200||status===403)&&/^\/app(?:\/(dashboard|clients|opportunities|inventory|finance|users))?$/.test(path)&&upstream==="same-origin"?"same-origin":"no-referrer";
+}
 function forward(input:Forward,res:ServerResponse):Promise<void>{
   return new Promise((resolve,reject)=>{
     const callback=(up:IncomingMessage)=>{
       const h=copy(up.headers,["content-type","content-length","content-encoding","location","set-cookie","www-authenticate","allow","content-security-policy","x-frame-options","x-content-type-options","referrer-policy","mcp-protocol-version","mcp-session-id","etag","last-modified"]);
       if(input.route.target==="mcp")delete h["set-cookie"];
       if(input.route.target==="web"){
-        h["cache-control"]="no-store";h["referrer-policy"]="no-referrer";
+        h["cache-control"]="no-store";h["referrer-policy"]=webReferrerPolicy(input.route.path,input.method,up.statusCode??502,h["referrer-policy"]);
         h["x-frame-options"]="DENY";h["x-content-type-options"]="nosniff";
       }
       h["cache-control"]="no-store";

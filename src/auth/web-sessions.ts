@@ -35,9 +35,13 @@ export class WebSessions{
  }
  async complete(cookie:unknown,state:unknown,code:unknown,issuer:unknown){
    this.#purge();
-   if(!opaque(cookie)||!opaque(state)||typeof code!=="string"||code.length<1||code.length>2048||!/^[A-Za-z0-9._~-]+$/.test(code)||issuer!==WEB_ISSUER)throw Error("LOGIN_INVALID");
+   if(!opaque(cookie))throw Error("LOGIN_INVALID_COOKIE");
+   if(!opaque(state))throw Error("LOGIN_INVALID_STATE");
+   if(typeof code!=="string"||code.length<1||code.length>2048||!/^[A-Za-z0-9._~-]+$/.test(code))throw Error("LOGIN_INVALID_CODE");
+   if(issuer!==WEB_ISSUER)throw Error("LOGIN_INVALID_ISSUER");
    const k=hash(cookie),p=this.#pending.get(k);
-   if(!p||!equal(state,p.state))throw Error("LOGIN_INVALID");
+   if(!p)throw Error("LOGIN_PENDING_MISSING");
+   if(!equal(state,p.state))throw Error("LOGIN_STATE_MISMATCH");
    this.#pending.delete(k); // no replay even when provider fails
    const set=tokens(await this.#provider.exchange(code,p.verifier));
    const principal=this.#policy.authorize(await this.#provider.introspect(set.accessToken),this.#now());

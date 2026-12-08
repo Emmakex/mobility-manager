@@ -16,7 +16,8 @@ test("web remains off by default; exact opt-in routes and distinct web authoriza
  for(const p of ["/app","/app/login","/app/dashboard","/app/clients","/app/opportunities","/app/inventory","/app/finance","/app/users","/app/callback?code=fixture&state=fixture&iss=fixture"])assert.equal(selectRoute("GET",p,cb,true)?.target,"web",p);
  assert.equal(selectRoute("POST","/app/logout",cb,true)?.target,"web");
  for(const p of ["/app/","/app/admin","/app/users?x=1","/app/%63lients","/app/../admin","/app/callback","/app/login?next=evil","/admin","/realms/master/.well-known/openid-configuration","/realms/mobility-connection/protocol/openid-connect/token/introspect"])assert.equal(selectRoute("GET",p,cb,true),null,p);
- for(const v of [{scope:"openid mobility:read"},{redirect_uri:cb},{code_challenge_method:"plain"},{client_id:"admin-cli"},{state:"short"},{resource:"https://mobility.kairoseth.com/mcp"}])assert.equal(selectRoute("GET",auth(v),cb,true),null);
+ const invalidAuthorization:Record<string,string>[]=[{scope:"openid mobility:read"},{redirect_uri:cb},{code_challenge_method:"plain"},{client_id:"admin-cli"},{state:"short"},{resource:"https://mobility.kairoseth.com/mcp"}];
+ for(const v of invalidAuthorization)assert.equal(selectRoute("GET",auth(v),cb,true),null);
  assert.equal(selectRoute("GET",auth()+"&state="+"c".repeat(43),cb,true),null);
  assert.equal(selectRoute("POST","/realms/mobility-connection/login-actions/authenticate?client_id=mobility-web&tab_id=fixture",cb,true)?.kind,"login");
  assert.equal(selectRoute("POST","/realms/mobility-connection/login-actions/authenticate?client_id=mobility-web&tab_id=fixture",cb),null);

@@ -12,7 +12,7 @@ def require(v):
     if not v: raise ValueError("CHECK_FAILED")
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
-def check(mode,root=ROOT,package=PACKAGE,port=18446):
+def check(mode,root=ROOT,package=PACKAGE,port=18446,enrollment=None):
     global stage
     c=load_production_package(package)
     if mode=="package":
@@ -51,9 +51,29 @@ def check(mode,root=ROOT,package=PACKAGE,port=18446):
     realm=obj("/admin/realms/"+REALM,authorization=auth)
     require(realm["realm"]==REALM and realm["enabled"] is True and realm["registrationAllowed"] is False and realm["bruteForceProtected"] is True)
     user=obj("/admin/realms/"+REALM+"/users/"+c["subject"],authorization=auth)
-    require(user["id"]==c["subject"] and user["username"]==c["username"] and user["enabled"] is False and user["emailVerified"] is False)
-    require(set(user["requiredActions"])=={"UPDATE_PASSWORD","CONFIGURE_TOTP"})
-    print("MOBILITY_IMPORTED_OWNER_DISABLED",flush=True)
+    require(user["id"]==c["subject"] and user["username"]==c["username"] and user["enabled"] is False)
+    if enrollment is None:
+        require(user["emailVerified"] is False and set(user["requiredActions"])=={"UPDATE_PASSWORD","CONFIGURE_TOTP"})
+        print("MOBILITY_IMPORTED_OWNER_DISABLED",flush=True)
+    else:
+        require(not user["requiredActions"])
+        user_path="/admin/realms/"+REALM+"/users/"+c["subject"]
+        credentials=obj(user_path+"/credentials",authorization=auth)
+        require(isinstance(credentials,list) and len(credentials)==2 and {x["type"] for x in credentials}=={"password","otp"})
+        require(obj(user_path+"/sessions",authorization=auth)==[])
+        # Archive only stable credential metadata, never password hashes or OTP seeds.
+        manifest=dict(subject=c["subject"],credentials=sorted(
+            [{"id":x["id"],"type":x["type"],"createdDate":x.get("createdDate")} for x in credentials],
+            key=lambda x:x["type"]))
+        require(all(isinstance(x["id"],str) and 1<=len(x["id"])<=128 for x in manifest["credentials"]))
+        if enrollment.exists() or enrollment.is_symlink():
+            require(not enrollment.is_symlink() and enrollment.is_file() and enrollment.stat().st_uid==os.getuid() and enrollment.stat().st_mode&0o777==0o600 and enrollment.stat().st_size<=65536)
+            require(json.loads(enrollment.read_text())==manifest)
+        else:
+            require(mode=="live-enrolled")
+            fd=os.open(enrollment,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+            with os.fdopen(fd,"w") as f:json.dump(manifest,f)
+        print("MOBILITY_ENROLLED_OWNER_DISABLED_CREDENTIAL_METADATA_OK",flush=True)
     stage="CLIENT_READ"
     for client_id,secret in ((CLIENT,c["rpSecret"]),(c["resource"],c["clientSecret"])):
         arr=obj("/admin/realms/"+REALM+"/clients?"+urllib.parse.urlencode({"clientId":client_id}),authorization=auth)
@@ -70,7 +90,7 @@ def check(mode,root=ROOT,package=PACKAGE,port=18446):
     print("MOBILITY_IMPORTED_CONFIDENTIAL_CLIENTS_OK",flush=True)
     stage="NEGATIVE_TOKEN"
     require(obj(OIDC+"/token/introspect",dict(token="invalid-fixture",token_type_hint="access_token"),basic(c["resource"],c["clientSecret"]))["active"] is False)
-    s,_,b=send(OIDC+"/token",dict(grant_type="password",client_id=CLIENT,username=c["username"],password=c["password"]),basic(CLIENT,c["rpSecret"]))
+    s,_,b=send(OIDC+"/token",dict(grant_type="password",client_id=CLIENT,username=c["username"],password=c["password"] if enrollment is None else secrets.token_urlsafe(48)),basic(CLIENT,c["rpSecret"]))
     require(s in (400,401) and not json.loads(b).get("access_token"))
     print("MOBILITY_PRIVATE_INTROSPECTION_DENIES_INVALID_TOKEN",flush=True)
     stage="ISSUER_ERROR"
@@ -96,19 +116,25 @@ def check(mode,root=ROOT,package=PACKAGE,port=18446):
         require(json.loads(p.read_text())==result)
         print("MOBILITY_PRODUCTION_CONNECTION_IDENTITY_STABLE",flush=True)
     else:
-        require(mode!="restore")
+        require(mode=="live")
         fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
         with os.fdopen(fd,"w") as f:json.dump(result,f)
         print("MOBILITY_PRODUCTION_CONNECTION_IDENTITY_RECORDED",flush=True)
     print("MOBILITY_PRIVATE_CONNECTION_REALM_CHECK_OK",flush=True)
 if __name__=="__main__":
     try:
-        if len(sys.argv)==3 and sys.argv[1]=="restore":
+        if len(sys.argv)==3 and sys.argv[1] in ("restore","restore-enrolled"):
             root=pathlib.Path(sys.argv[2]).resolve(strict=True)
             require(root.name=="restore" and root.parent.parent==pathlib.Path.home() and root.parent.name.startswith((".mobility-backup-work.",".mobility-restore-work.")))
             require(root.is_dir() and root.stat().st_uid==os.getuid() and root.stat().st_mode&0o777==0o700)
-            check("restore",root,root/"connection",8443)
+            mode=sys.argv[1]
+            check(mode,root,root/"connection",8443,root/"connection-owner-enrollment.json" if mode=="restore-enrolled" else None)
             print("MOBILITY_RESTORED_CONNECTION_REALM_OK",flush=True)
+        elif len(sys.argv)==3 and sys.argv[1]=="live-enrolled":
+            directory=pathlib.Path(sys.argv[2]).resolve(strict=True)
+            require(directory.name=="data" and directory.parent.parent==pathlib.Path.home() and directory.parent.name.startswith(".mobility-backup-work."))
+            require(directory.is_dir() and directory.stat().st_uid==os.getuid() and directory.stat().st_mode&0o777==0o700)
+            check("live-enrolled",enrollment=directory/"connection-owner-enrollment.json")
         else:
             require(len(sys.argv)==2 and sys.argv[1] in ("package","live"))
             check(sys.argv[1])

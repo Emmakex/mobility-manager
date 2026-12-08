@@ -1,4 +1,5 @@
 import test from "node:test";
+import {request} from "node:http";
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
 import {mkdtempSync,realpathSync,rmSync} from "node:fs";
@@ -40,8 +41,22 @@ test("loopback review authenticates independently, escapes diff and records only
  const app=await startClientOwnerReviewLab({journal,authority,verifier:await makeOwnerVerifier(secret),readSnapshot:async()=>snapshot,now:()=>now});
  const host="mobility.kairoseth.com",origin="https://"+host,route="/owner/review?requestId="+context.requestId;
  try{
-  const get=(cookie?:string)=>fetch(app.url+route,{headers:{host,...(cookie?{cookie}:{})}});
-  const post=(path:string,data:Record<string,string>,cookie?:string,requestOrigin=origin)=>fetch(app.url+path,{method:"POST",redirect:"manual",headers:{host,origin:requestOrigin,"content-type":"application/x-www-form-urlencoded",...(cookie?{cookie}:{})},body:new URLSearchParams(data).toString()});
+  // Node fetch may replace the explicit Host header. Use raw HTTP to model the edge.
+  const call=(path:string,method:string,headers:Record<string,string>,body?:string)=>new Promise<Response>((resolve,reject)=>{
+    const req=request(app.url+path,{method,headers:{host,...headers,...(body===undefined?{}:{"content-length":String(Buffer.byteLength(body))})}},res=>{
+      const chunks:Buffer[]=[];
+      res.on("data",c=>chunks.push(Buffer.from(c)));
+      res.on("error",reject);
+      res.on("end",()=>{
+        const h=new Headers();
+        for(const [k,v] of Object.entries(res.headers)){if(Array.isArray(v))for(const item of v)h.append(k,item);else if(v!==undefined)h.set(k,String(v));}
+        resolve(new Response(Buffer.concat(chunks).toString("utf8"),{status:res.statusCode!,headers:h}));
+      });
+    });
+    req.on("error",reject);req.end(body);
+  });
+  const get=(cookie?:string)=>call(route,"GET",cookie?{cookie}:{});
+  const post=(path:string,data:Record<string,string>,cookie?:string,requestOrigin=origin)=>call(path,"POST",{origin:requestOrigin,"content-type":"application/x-www-form-urlencoded",...(cookie?{cookie}:{})},new URLSearchParams(data).toString());
   const unauth=await get();assert.equal(unauth.status,200);assert.doesNotMatch(await unauth.text(),/Fixture/);
   const credentials={requestId:context.requestId,password:secret};
   assert.equal((await post("/owner/login",credentials,undefined,"https://other.invalid")).status,403);

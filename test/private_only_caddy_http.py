@@ -29,12 +29,14 @@ def main():
         demo = path / "demo"
         demo.mkdir()
         (demo / "index.html").write_text("SYNTHETIC-DEMO-MUST-NOT-BE-SERVED")
-        cid = docker("run", "-d", "--rm", "--cap-drop", "ALL",
+        cid = docker("run", "-d", "--cap-drop", "ALL",
+                     "--cap-add", "NET_BIND_SERVICE",
+                     "--entrypoint", "caddy",
                      "--security-opt", "no-new-privileges",
-                     "-p", f"127.0.0.1::{PORT}",
+                     "-p", f"127.0.0.1::{PORT}/tcp",
                      "--mount", f"type=bind,source={config},target=/etc/caddy/Caddyfile,readonly",
                      "--mount", f"type=bind,source={demo},target=/etc/caddy/sites/.mobility-demo,readonly",
-                     IMAGE, "caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile")
+                     IMAGE, "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile")
         try:
             actual = docker("port", cid, f"{PORT}/tcp")
             assert actual.startswith("127.0.0.1:")
@@ -66,6 +68,10 @@ def main():
                           "/transport-finance.js","/app/admin"):
                 assert request("GET", route)[0] == 404, route
             print("MOBILITY_REAL_CADDY_HTTP_ROUTES_OK")
+        except Exception:
+            # This container contains only synthetic configuration and fixtures.
+            subprocess.run(["docker", "logs", "--tail", "80", cid], timeout=30)
+            raise
         finally:
             subprocess.run(["docker", "rm", "-f", cid], stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=30)

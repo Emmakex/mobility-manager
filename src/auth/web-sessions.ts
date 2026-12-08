@@ -1,16 +1,24 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Browser OAuth transaction/session laboratory. Provider must be trusted and fixed by server.
-// No tokens in browser cookies; no refresh or ID-token authentication in this slice.
+// Tokens remain server-side; optional refresh is bounded by an absolute session deadline.
 import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
 import {WEB_ISSUER,WEB_CLIENT,WEB_CALLBACK,WebAccessPolicy} from "./web-access.ts";
 const secret=()=>randomBytes(32).toString("base64url");
 const hash=(v:string)=>createHash("sha256").update(v).digest("base64url");
 const opaque=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z0-9_-]{43}$/.test(v);
 const equal=(a:string,b:string)=>timingSafeEqual(Buffer.from(a),Buffer.from(b));
-type Provider={exchange:(code:string,verifier:string)=>Promise<string>;introspect:(token:string)=>Promise<unknown>};
+type TokenSet={accessToken:string;refreshToken?:string};
+type Provider={exchange:(code:string,verifier:string)=>Promise<string|TokenSet>;introspect:(token:string)=>Promise<unknown>;refresh?:(token:string)=>Promise<TokenSet>};
+type Session={token:string;refreshToken?:string;subject:string;expires:number;accessExpires:number;renewing?:Promise<void>};
+const validToken=(v:unknown):v is string=>typeof v==="string"&&v.length>0&&v.length<=16384&&/^[A-Za-z0-9._~+\/-]+=*$/.test(v);
+function tokens(raw:string|TokenSet){
+ const v=typeof raw==="string"?{accessToken:raw}:raw;
+ if(!v||!validToken(v.accessToken)||(v.refreshToken!==undefined&&!validToken(v.refreshToken)))throw Error("LOGIN_INVALID");
+ return v;
+}
 export class WebSessions{
  #pending=new Map<string,{state:string;verifier:string;expires:number}>();
- #sessions=new Map<string,{token:string;subject:string;expires:number}>();
+ #sessions=new Map<string,Session>();
  #policy:WebAccessPolicy;#provider:Provider;#now:()=>number;
  constructor(policy:WebAccessPolicy,provider:Provider,now=Date.now){this.#policy=policy;this.#provider=provider;this.#now=now;}
  #purge(){
@@ -31,18 +39,32 @@ export class WebSessions{
    const k=hash(cookie),p=this.#pending.get(k);
    if(!p||!equal(state,p.state))throw Error("LOGIN_INVALID");
    this.#pending.delete(k); // no replay even when provider fails
-   const token=await this.#provider.exchange(code,p.verifier);
-   if(typeof token!=="string"||token.length>16384||!/^[A-Za-z0-9._~+\/-]+=*$/.test(token))throw Error("LOGIN_INVALID");
-   const principal=this.#policy.authorize(await this.#provider.introspect(token),this.#now());
+   const set=tokens(await this.#provider.exchange(code,p.verifier));
+   const principal=this.#policy.authorize(await this.#provider.introspect(set.accessToken),this.#now());
    if(!principal||this.#sessions.size>=100)throw Error("LOGIN_DENIED");
    const id=secret();
-   this.#sessions.set(hash(id),{token,subject:principal.subject,expires:Math.min(principal.expiresAt,this.#now()+900000)});
+   const refreshToken=this.#provider.refresh?set.refreshToken:undefined;
+   this.#sessions.set(hash(id),{token:set.accessToken,refreshToken,subject:principal.subject,accessExpires:principal.expiresAt,expires:Math.min(refreshToken?Number.MAX_SAFE_INTEGER:principal.expiresAt,this.#now()+900000)});
    return id;
  }
  async principal(cookie:unknown){
    this.#purge();if(!opaque(cookie))return null;
    const k=hash(cookie),s=this.#sessions.get(k);if(!s)return null;
    try{
+     if(s.accessExpires<=this.#now()){
+       if(!s.refreshToken||!this.#provider.refresh)throw Error("SESSION_EXPIRED");
+       if(!s.renewing){
+         const renew=this.#provider.refresh;
+         const refreshToken=s.refreshToken;
+         s.renewing=(async()=>{
+           const set=tokens(await renew(refreshToken));
+           const p=this.#policy.authorize(await this.#provider.introspect(set.accessToken),this.#now());
+           if(!p||p.subject!==s.subject||s.expires<=this.#now()||this.#sessions.get(k)!==s)throw Error("SESSION_EXPIRED");
+           s.token=set.accessToken;s.refreshToken=set.refreshToken;s.accessExpires=p.expiresAt;
+         })().finally(()=>{s.renewing=undefined;});
+       }
+       await s.renewing;
+     }
      const p=this.#policy.authorize(await this.#provider.introspect(s.token),this.#now());
      if(!p||p.subject!==s.subject||s.expires<=this.#now()||this.#sessions.get(k)!==s){this.#sessions.delete(k);return null;}
      return {...p,expiresAt:Math.min(p.expiresAt,s.expires)};

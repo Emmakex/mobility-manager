@@ -74,5 +74,5 @@ async function startProtectedHttp(policy:MobilityResourcePolicy,deployment:boole
 
 export function startMobilityOAuthLab(policy:MobilityResourcePolicy,readDashboard?:()=>Promise<Record<string,unknown>>){return startProtectedHttp(policy,false,readDashboard);}
 // Fixed private port and canonical Host. This entrypoint cannot select business tools.
-export function startMobilityConnectionGateway(policy:MobilityResourcePolicy){if(policy.profile!=="status")throw Error("INVALID_CONNECTION_DEPLOYMENT_PROFILE");return startProtectedHttp(policy,true);}
-export function startMobilityDashboardGateway(policy:MobilityResourcePolicy,reader:()=>Promise<Record<string,unknown>>){if(policy.profile!=="dashboard")throw Error("INVALID_DASHBOARD_PROFILE");return startProtectedHttp(policy,true,reader);}
+export async function startMobilityConnectionGateway(policy:MobilityResourcePolicy){if(policy.profile!=="status")throw Error("INVALID_CONNECTION_DEPLOYMENT_PROFILE");return startProtectedHttp(policy,true);}
+export async function startMobilityDashboardGateway(policy:MobilityResourcePolicy,reader:()=>Promise<Record<string,unknown>>){if(policy.profile!=="dashboard")throw Error("INVALID_DASHBOARD_PROFILE");return startProtectedHttp(policy,true,reader);}

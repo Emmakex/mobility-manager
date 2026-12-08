@@ -35,6 +35,7 @@ WEB=mobility-private-web.service
 PROXY=mobility-connection-proxy.service
 SOCKET=mobility-crm-dashboard.socket
 GATEWAY=mobility-connection-gateway.service
+WORKER=mobility-crm-dashboard.service
 W=/opt/mobility-web
 P=/opt/mobility-web-proxy
 STAGE="app.next-$COMMIT"
@@ -72,10 +73,15 @@ boundary(){
  done
  [[ "$(code -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$URL/mcp")" == 401 ]] || return 1
 }
+config_digest(){
+ sha256sum /etc/mobility-web/web.json /etc/mobility-connection/proxy-callback.json /srv/kairoseth/edge/sites/mobility-demo.caddy | sha256sum | cut -d" " -f1
+}
 check_unchanged(){
+ [[ "$(config_digest)" == "$config_before" ]] &&
  [[ "$(stat -c '%U:%G:%a' /run/mobility-crm-dashboard.sock)" == mobility-connection:mobility-web:660 ]] &&
  [[ "$(systemctl show "$GATEWAY" -p InvocationID --value)" == "$gateway_invocation" ]] &&
  [[ "$(systemctl show "$SOCKET" -p InvocationID --value)" == "$socket_invocation" ]] &&
+ [[ "$(systemctl show "$WORKER" -p InvocationID --value)" == "$worker_invocation" ]] &&
  cmp -s "$ROOT/deploy/edge/mobility-private-web.caddy" /srv/kairoseth/edge/sites/mobility-demo.caddy &&
  systemctl is-enabled --quiet "$WEB" && systemctl is-enabled --quiet "$PROXY"
 }
@@ -87,10 +93,17 @@ cmp -s "$ROOT/deploy/runtime/$PROXY" "/etc/systemd/system/$PROXY" || fail PROXY_
 cmp -s /etc/systemd/system/mobility-connection-proxy.service.d/92-web.conf <(printf '%s\n' '[Service]' "WorkingDirectory=$P/app" 'ExecStart=' "ExecStart=/opt/mobility-runtime/node/bin/node --experimental-strip-types $P/app/src/runtime/private-proxy-runtime.ts") || fail PROXY_OVERRIDE_MISMATCH
 gateway_invocation="$(systemctl show "$GATEWAY" -p InvocationID --value)"
 socket_invocation="$(systemctl show "$SOCKET" -p InvocationID --value)"
+worker_invocation="$(systemctl show "$WORKER" -p InvocationID --value)"
+config_before="$(config_digest)"
+[[ "$config_before" =~ ^[a-f0-9]{64}$ ]] || fail CONFIG_DIGEST_FAILED
+[[ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge 1048576 ]] || fail MEMORY_HEADROOM
+df -Pk /opt | awk 'NR==2 {ok=($4-1048576 >= $2/5)} END {exit !ok}' || fail DISK_HEADROOM
 check_unchanged || fail LIVE_BASELINE_MISMATCH
 for path in "$W" "$P"; do
  [[ -d "$path" && ! -L "$path" && -d "$path/app" && ! -L "$path/app" ]] || fail INVALID_RUNTIME_DIRECTORY
- [[ -z "$(find "$path/app" -xdev \( ! -user root -o ! -group root -o \( ! -type l -a -perm /022 \) \) -print -quit)" ]] || fail RUNTIME_CUSTODY
+ [[ "$(stat -c '%U:%G:%a' "$path")" == root:root:755 ]] || fail RUNTIME_CUSTODY
+ bad="$(find "$path/app" -xdev \( ! -user root -o ! -group root -o \( ! -type l -a -perm /022 \) \) -print -quit)"
+ [[ -z "$bad" ]] || fail RUNTIME_CUSTODY
  for name in "$STAGE" "$OLD" "$FAILED"; do
   [[ ! -e "$path/$name" && ! -L "$path/$name" ]] || fail UPGRADE_PATH_EXISTS
  done

@@ -24,6 +24,12 @@ jobs:
         run: |
           bash -n scripts/upgrade-private-web.sh
           sed -n "/<<\x27ROOT_APPLY\x27$/,/^ROOT_APPLY$/{ /<<\x27ROOT_APPLY\x27$/d; /^ROOT_APPLY$/d; p; }" scripts/upgrade-private-web.sh | bash -n
+      - name: Validate private-only entry and operator script
+        run: |
+          bash -n scripts/retire-public-demo.sh
+          sed -n "/<<\x27ROOT_APPLY\x27$/,/^ROOT_APPLY$/{ /<<\x27ROOT_APPLY\x27$/d; /^ROOT_APPLY$/d; p; }" scripts/retire-public-demo.sh | bash -n
+          python3 scripts/check-private-only-edge.py deploy/edge/mobility-private-web.caddy deploy/edge/mobility-private-only.caddy
+          python3 test/private_only_edge_test.py
       - run: python3 test/mobility_edge_logging_test.py
       - run: npm run typecheck
       - run: npm test

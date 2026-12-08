@@ -75,7 +75,7 @@ try{
     };
     const sessions=new WebSessions(policy,diagnosticProvider);
     const empty=()=>({source:"google-sheets",asOf:new Date().toISOString(),total:0,nextOffset:null,rows:[]});
-    const web=await startPrivateWebLab({policy,sessions,reader:{dashboard:()=>{throw Error("NOT_USED");},listClients:empty,listOpportunities:empty,listInventory:empty},port:18087});
+    const web=await startPrivateWebLab({policy,sessions,reader:{dashboard:()=>{throw Error("NOT_USED");},listClients:empty,listOpportunities:empty,listInventory:empty},port:18087,onDiagnostic:category=>console.log("MOBILITY_WEB_CALLBACK_REJECTED_"+category)});
     try{
     const app=await startPrivateConnectionProxy({callback:config.callback,loadCa,web:true});
     require(app.port===18086);

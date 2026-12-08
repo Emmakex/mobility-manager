@@ -6,7 +6,7 @@ import {X509Certificate} from "node:crypto";
 import {checkServerIdentity} from "node:tls";
 import {origin,selectRoute,validCallback,validOAuthForm,authorizationMetadata,type Route} from "./connection-routing.ts";
 const HOST=new URL(origin).host,MAX_BODY=65536,MAX_RESPONSE=4*1024*1024;
-type Config=Readonly<{callback:string;loadCa:()=>Promise<string>}>;
+type Config=Readonly<{callback:string;loadCa:()=>Promise<string>;web?:boolean}>;
 type Forward=Readonly<{route:Route;method:string;headers:IncomingHttpHeaders;body:Buffer;ca?:string}>;
 type Dispatch=(input:Forward,res:ServerResponse)=>Promise<void>;
 function reply(res:ServerResponse,status:number,error:string){
@@ -34,6 +34,10 @@ function forward(input:Forward,res:ServerResponse):Promise<void>{
     const callback=(up:IncomingMessage)=>{
       const h=copy(up.headers,["content-type","content-length","content-encoding","location","set-cookie","www-authenticate","allow","content-security-policy","x-frame-options","x-content-type-options","referrer-policy","mcp-protocol-version","mcp-session-id","etag","last-modified"]);
       if(input.route.target==="mcp")delete h["set-cookie"];
+      if(input.route.target==="web"){
+        h["cache-control"]="no-store";h["referrer-policy"]="no-referrer";
+        h["x-frame-options"]="DENY";h["x-content-type-options"]="nosniff";
+      }
       h["cache-control"]="no-store";
       if(Number(h["content-length"]??0)>MAX_RESPONSE){up.destroy();reject(Error("RESPONSE_LIMIT"));return;}
       res.writeHead(up.statusCode??502,h);
@@ -43,7 +47,7 @@ function forward(input:Forward,res:ServerResponse):Promise<void>{
       up.pipe(res);
     };
     const opts={hostname:"127.0.0.1",method:input.method,path:input.route.path,headers:input.headers,agent:false as const,signal:AbortSignal.timeout(15000)};
-    const req=input.route.target==="mcp"?httpRequest({...opts,port:18083},callback):httpsRequest({...opts,port:18446,...privateIssuerTls(input.ca??"")},callback);
+    const req=input.route.target==="mcp"?httpRequest({...opts,port:18083},callback):input.route.target==="web"?httpRequest({...opts,port:18087},callback):httpsRequest({...opts,port:18446,...privateIssuerTls(input.ca??"")},callback);
     req.on("error",reject);
     res.once("close",()=>{req.destroy();resolve();});
     req.end(input.body);
@@ -66,7 +70,7 @@ async function startPrivateProxy(config:Config,dispatch:Dispatch,port:0|18086){
       for(const field of ["host","authorization","content-type","origin"]){
         if(req.rawHeaders.filter((v,i)=>i%2===0&&v.toLowerCase()===field).length>1){reply(res,400,"invalid_request");return;}
       }
-      const route=selectRoute(req.method??"",req.url??"",callback);
+      const route=selectRoute(req.method??"",req.url??"",callback,config.web===true);
       if(!route){reply(res,404,"not_found");return;}
       const method=req.method!;
       if(Number(req.headers["content-length"]??0)>MAX_BODY){reply(res,413,"body_limit");return;}
@@ -80,14 +84,15 @@ async function startPrivateProxy(config:Config,dispatch:Dispatch,port:0|18086){
         if(!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(req.headers["content-type"]??"")){reply(res,415,"invalid_request");return;}
         if(route.kind!=="login"&&!validOAuthForm(route.kind,new TextDecoder("utf-8",{fatal:true}).decode(body),callback,req.headers.authorization)){reply(res,400,"invalid_request");return;}
       }
-      const mcp=route.target==="mcp";
+      const mcp=route.target==="mcp",web=route.target==="web";
+      if(web&&(req.headers.authorization!==undefined||body.length!==0)){reply(res,403,"forbidden");return;}
       const names=mcp?["accept","authorization","content-type","origin","mcp-protocol-version","mcp-session-id","last-event-id"]:
         route.kind==="token"||route.kind==="revoke"?["accept","authorization","content-type"]:
           ["accept","accept-language","content-type","cookie","origin","referer","user-agent"];
       const headers=copy(req.headers,names);
       headers.host=HOST;
       if(method==="POST")headers["content-length"]=String(body.length);
-      const ca=mcp?undefined:trustedCa(await config.loadCa());
+      const ca=mcp||web?undefined:trustedCa(await config.loadCa());
       try{await dispatch({route,method,headers,body,ca},res);}catch{reply(res,502,"upstream_unavailable");}
     })().catch(()=>reply(res,400,"invalid_request"));
   });

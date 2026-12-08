@@ -67,13 +67,15 @@ export async function startPrivateWebLab(o:Options){
          send(res,401,page("Inicia sesión",'<a href="/app">Acceder</a>'));return;
        }
        const navigation=nav(o.policy,p,now());
+       // Authenticated forms must retain the real same-origin POST Origin. No referrer is sent to other origins.
+       const pageHeaders={"referrer-policy":"same-origin"};
        if(path==="/app"){
-         send(res,200,page("Área de trabajo","<p>Rol: "+escape(p.role)+"</p><article>Selecciona un módulo autorizado.</article>",navigation));return;
+         send(res,200,page("Área de trabajo","<p>Rol: "+escape(p.role)+"</p><article>Selecciona un módulo autorizado.</article>",navigation),pageHeaders);return;
        }
        const m=path.slice(5) as WebModule;
-       if(!WEB_MODULES.includes(m)||!o.policy.permits(p,m,now())){send(res,403,page("Sin permiso","",navigation));return;}
+       if(!WEB_MODULES.includes(m)||!o.policy.permits(p,m,now())){send(res,403,page("Sin permiso","",navigation),pageHeaders);return;}
        if(m==="users"){
-         send(res,200,page("Usuarios","<article>Administración de cuentas pendiente de integración. Solo propietario.</article>",navigation));return;
+         send(res,200,page("Usuarios","<article>Administración de cuentas pendiente de integración. Solo propietario.</article>",navigation),pageHeaders);return;
        }
        let body:string,asOf:string;
        if(m==="dashboard"||m==="finance"){
@@ -92,7 +94,7 @@ export async function startPrivateWebLab(o:Options){
        // Recheck identity after reading to avoid disclosing a result following logout/revocation.
        const current=await o.sessions.principal(token);
        if(!current||current.subject!==p.subject||!o.policy.permits(current,m,now())){send(res,403,page("Acceso caducado",""));return;}
-       send(res,200,page(labels[m],"<p>Google Sheets · "+escape(asOf)+" · Solo lectura (laboratorio)</p>"+body,navigation));
+       send(res,200,page(labels[m],"<p>Google Sheets · "+escape(asOf)+" · Solo lectura (laboratorio)</p>"+body,navigation),pageHeaders);
      }catch(e){
        if(o.onDiagnostic){
          const allowed=["LOGIN_INVALID_CALLBACK_FIELDS","LOGIN_INVALID_SESSION_STATE","LOGIN_INVALID_COOKIE","LOGIN_INVALID_STATE","LOGIN_INVALID_CODE","LOGIN_INVALID_ISSUER","LOGIN_PENDING_MISSING","LOGIN_STATE_MISMATCH","LOGIN_DENIED","LOGIN_INVALID","WEB_PROVIDER_UNAVAILABLE","INVALID_WEB_EXCHANGE"];

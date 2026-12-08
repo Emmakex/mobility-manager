@@ -76,21 +76,23 @@ if [[ "$MODE" == apply ]]; then
  done
 else
  # Reuse only the exact inactive staged release and the confirmed prior rollback.
- ! systemctl is-active --quiet mobility-private-web.service
+ if systemctl is-active --quiet mobility-private-web.service; then
+  echo WEB_SERVICE_ALREADY_ACTIVE >&2; exit 1
+ fi
  [[ "$(id -gn mobility-web)" == mobility-web && "$(id -G mobility-web)" == "$(id -g mobility-web)" ]]
  [[ "$(getent passwd mobility-web | cut -d: -f6-7)" == /nonexistent:/usr/sbin/nologin ]]
  [[ "$(getent group mobility-web | cut -d: -f4)" == "" ]]
  [[ ! -L /etc/mobility-web && "$(stat -c '%U:%G:%a' /etc/mobility-web)" == root:mobility-web:710 ]]
  [[ -f /etc/mobility-web/web.json && ! -L /etc/mobility-web/web.json && "$(stat -c '%U:%G:%a' /etc/mobility-web/web.json)" == mobility-web:mobility-web:400 ]]
  [[ -f "$PREVIOUS/web.json" && ! -L "$PREVIOUS/web.json" ]]
- cmp -s "$PREVIOUS/web.json" /etc/mobility-web/web.json
+ cmp -s "$PREVIOUS/web.json" /etc/mobility-web/web.json || { echo MOBILITY_WEB_PREVIOUS_SECRET_MISMATCH >&2; exit 1; }
  cmp -s "$PREVIOUS/caddy.before" /srv/kairoseth/edge/sites/mobility-demo.caddy
  cmp -s "$PREVIOUS/proxy.before" /etc/mobility-connection/proxy-callback.json
  for p in /opt/mobility-web /opt/mobility-web-proxy; do
   [[ -d "$p" && ! -L "$p" && -d "$p/app" && ! -L "$p/app" ]]
   [[ -z "$(find "$p" -xdev \( ! -user root -o ! -group root -o \( ! -type l -a -perm /022 \) -o \( ! -type f -a ! -type d -a ! -type l \) \) -print -quit)" ]]
   for f in src node_modules package.json; do
-   diff -qr --no-dereference "$ROOT/$f" "$p/app/$f" >/dev/null
+   diff -qr --no-dereference "$ROOT/$f" "$p/app/$f" >/dev/null || { echo MOBILITY_WEB_STAGED_RELEASE_MISMATCH >&2; exit 1; }
   done
  done
  echo MOBILITY_WEB_STAGED_RELEASE_REUSE_OK
@@ -260,7 +262,7 @@ as_web test -w "$SOCK"
 runuser -u mobility-connection -- test -w "$SOCK"
 if as_proxy test -w "$SOCK" || runuser -u mobility-runtime -- test -w "$SOCK" || runuser -u nobody -- test -w "$SOCK"; then fail SOCKET_EXPOSURE; fi
 # Explicitly start the existing worker with the socket already listening.
-systemctl start "$WORKER"
+systemctl start "$WORKER" || fail MOBILITY_WEB_CRM_WORKER_START_FAILED
 wait_ready "$WORKER" MOBILITY_DASHBOARD_WORKER_READY || fail MOBILITY_WEB_CRM_WORKER_NOT_READY
 echo MOBILITY_WEB_CRM_WORKER_READY
 # Bounded retry only for these read-only startup probes. No business data or raw errors logged.

@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+// Single-company web access. Web identities are deliberately distinct from MCP authorization.
+import {z} from "zod";
+export const WEB_ISSUER="https://mobility.kairoseth.com/realms/mobility-connection";
+export const WEB_CLIENT="mobility-web";
+export const WEB_ORIGIN="https://mobility.kairoseth.com";
+export const WEB_CALLBACK=WEB_ORIGIN+"/app/callback";
+const role=z.enum(["owner","admin","commercial","operator","driver","accounting","reader"]);
+export type WebRole=z.infer<typeof role>;
+export const WEB_MODULES=["dashboard","clients","opportunities","inventory","finance","users"] as const;
+export type WebModule=typeof WEB_MODULES[number];
+const roles:Readonly<Record<WebRole,readonly WebModule[]>>={
+ owner:WEB_MODULES,admin:["dashboard","clients","opportunities","inventory","finance"],
+ commercial:["clients","opportunities"],operator:["inventory"],driver:[],
+ accounting:["dashboard","finance"],reader:["dashboard"]
+};
+const subject=z.string().uuid();
+const membership=z.object({subject,role,enabled:z.boolean()}).strict();
+const config=z.object({workspaceId:z.literal("mobility-owner"),ownerSubject:subject,members:z.array(membership).min(1).max(100)}).strict();
+export type WebPrincipal=Readonly<{subject:string;workspaceId:"mobility-owner";role:WebRole;expiresAt:number}>;
+export class WebAccessPolicy{
+ #owner:string;#members=new Map<string,z.infer<typeof membership>>();
+ constructor(input:unknown){
+   const c=config.parse(input);this.#owner=c.ownerSubject;
+   for(const m of c.members){
+     if(this.#members.has(m.subject)||((m.role==="owner")!==(m.subject===this.#owner)))throw Error("INVALID_MEMBERSHIP");
+     this.#members.set(m.subject,Object.freeze({...m}));
+   }
+   if(!this.#members.get(this.#owner)?.enabled)throw Error("OWNER_REQUIRED");
+ }
+ // Only a trusted provider adapter may produce this introspection response.
+ // Unverified browser JWTs or caller-submitted role claims must never reach this method.
+ authorize(claims:unknown,now=Date.now()):WebPrincipal|null{
+   const c=z.object({active:z.literal(true),iss:z.literal(WEB_ISSUER),sub:subject,client_id:z.literal(WEB_CLIENT),aud:z.union([z.literal(WEB_CLIENT),z.tuple([z.literal(WEB_CLIENT)])]),exp:z.number().int().positive(),scope:z.string().max(512)}).passthrough().safeParse(claims);
+   if(!c.success||!Number.isFinite(now)||c.data.exp*1000<=now)return null;
+   const scopes=c.data.scope.split(" ");
+   if(!scopes.includes("openid")||scopes.some(s=>!["openid","profile","email"].includes(s)))return null;
+   const m=this.#members.get(c.data.sub);
+   if(!m?.enabled)return null;
+   return Object.freeze({subject:m.subject,workspaceId:"mobility-owner",role:m.role,expiresAt:c.data.exp*1000});
+ }
+ permits(p:WebPrincipal,module:WebModule,now=Date.now()){
+   const m=this.#members.get(p.subject);
+   return p.workspaceId==="mobility-owner"&&p.expiresAt>now&&m?.enabled===true&&m.role===p.role&&roles[m.role].includes(module);
+ }
+ modules(p:WebPrincipal,now=Date.now()){return WEB_MODULES.filter(m=>this.permits(p,m,now));}
+}

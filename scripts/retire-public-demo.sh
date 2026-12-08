@@ -43,6 +43,21 @@ snapshot(){
  stat -c '%U:%G:%a' /run/mobility-crm-dashboard.sock
 }
 code(){ curl -q --noproxy '*' -sS --max-time 25 -o /dev/null -w '%{http_code}' "$@"; }
+root_redirect(){
+ local method="$1" result status destination classification
+ local -a options=()
+ [[ "$method" != HEAD ]] || options+=(-I)
+ result="$(curl -q --noproxy '*' -sS --max-time 25 -o /dev/null -w '%{http_code} %{redirect_url}' "${options[@]}" "${@:2}" "$URL/")" || return 1
+ status="${result%% *}"
+ destination="${result#* }"
+ classification=unexpected
+ if [[ "$destination" == "$URL/app" ]]; then classification=expected
+ elif [[ -z "$destination" ]]; then classification=missing
+ fi
+ [[ "$status" =~ ^[0-9]{3}$ ]] || status=unknown
+ printf 'MOBILITY_ROOT_%s_HTTP=%s TARGET=%s\n' "$method" "$status" "$classification"
+ [[ "$status" == 302 && "$classification" == expected ]]
+}
 digest(){
  docker exec "$EDGE" caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile 2>/dev/null |
  python3 "$ROOT/scripts/check-mobility-edge-logging.py" candidate
@@ -107,11 +122,17 @@ CHANGED=1
 replace "$CANDIDATE"
 digest > "$WORK/other.after"
 cmp -s "$WORK/other.before" "$WORK/other.after" || fail OTHER_EDGE_CHANGED
+docker exec "$EDGE" cat /etc/caddy/sites/mobility-demo.caddy | cmp -s "$CANDIDATE" - || fail CONTAINER_SITE_BYTES_MISMATCH
 validate || fail CANDIDATE_CADDY_INVALID
 RELOAD_ATTEMPTED=1
 reload || fail CADDY_RELOAD_FAILED
-[[ "$(curl -q --noproxy '*' -sS --max-time 25 -o /dev/null -w '%{http_code} %{redirect_url}' "$URL/")" == "302 $URL/app" ]] || fail ROOT_REDIRECT_FAILED
-[[ "$(curl -q --noproxy '*' -sS --max-time 25 -I -o /dev/null -w '%{http_code} %{redirect_url}' "$URL/")" == "302 $URL/app" ]] || fail HEAD_REDIRECT_FAILED
+if ! root_redirect GET; then
+ # Additional origin-only observation, without accepting it in place of public HTTPS.
+ echo MOBILITY_ROOT_LOOPBACK_DIAGNOSTIC
+ root_redirect GET --resolve mobility.kairoseth.com:443:127.0.0.1 || true
+ fail ROOT_REDIRECT_FAILED
+fi
+root_redirect HEAD || fail HEAD_REDIRECT_FAILED
 [[ "$(code -X POST "$URL/")" == 405 ]] || fail ROOT_METHOD_POLICY_FAILED
 for m in /index.html /clientes /oportunidades /transportes /flota /inventario /finanzas /agenda /revisiones /dashboard.css /transport-calculator.js /transport-quote.js /transport-operation.js /transport-finance.js; do
  [[ "$(code "$URL$m")" == 404 ]] || fail LEGACY_DEMO_STILL_PUBLIC

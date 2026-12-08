@@ -30,6 +30,8 @@ jobs:
           sed -n "/<<\x27ROOT_APPLY\x27$/,/^ROOT_APPLY$/{ /<<\x27ROOT_APPLY\x27$/d; /^ROOT_APPLY$/d; p; }" scripts/retire-public-demo.sh | bash -n
           python3 scripts/check-private-only-edge.py deploy/edge/mobility-private-web.caddy deploy/edge/mobility-private-only.caddy
           python3 test/private_only_edge_test.py
+      - name: Exercise private entry with real Caddy 2.11.7
+        run: python3 test/private_only_caddy_http.py
       - run: python3 test/mobility_edge_logging_test.py
       - run: npm run typecheck
       - run: npm test

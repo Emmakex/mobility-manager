@@ -203,6 +203,7 @@ def run(port):
     finally:
         # Never leave the disposable fixture enabled, including when a check fails.
         s,_=admin_request(user_path,"PUT",dict(enabled=False),token);expected(s,204)
+        s,_=admin_request(user_path+"/logout","POST",token=token);expected(s,204)
         print("MOBILITY_DISPOSABLE_OWNER_DISABLED",flush=True)
     print("MOBILITY_DISPOSABLE_ENROLLMENT_LAB_OK",flush=True)
 if __name__=="__main__":

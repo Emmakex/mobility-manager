@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Pure, fail-closed routing policy. No listener, credentials or network access.
+import {WEB_CLIENT,WEB_CALLBACK} from "../auth/web-access.ts";
 import {checkAuthorizationEntry} from "../auth/authorization-entry.ts";
 export const origin="https://mobility.kairoseth.com";
 export const resource=origin+"/mcp";
@@ -24,25 +25,33 @@ export function authorizationMetadata(){
     token_endpoint_auth_methods_supported:["client_secret_basic"],revocation_endpoint_auth_methods_supported:["client_secret_basic"],
     code_challenge_methods_supported:["S256"],authorization_response_iss_parameter_supported:true};
 }
-export type Route=Readonly<{target:"mcp"|"issuer"|"metadata";path:string;kind?:"token"|"revoke"|"login"}>;
-function browserSession(p:URLSearchParams){
+export type Route=Readonly<{target:"mcp"|"issuer"|"metadata"|"web";path:string;kind?:"token"|"revoke"|"login"}>;
+function browserSession(p:URLSearchParams,web:boolean){
   const allowed=new Set(["session_code","execution","client_id","tab_id","client_data","auth_session_id"]);
   for(const [k,v] of p){
     if(!allowed.has(k)||p.getAll(k).length!==1||!v||v.length>4096||/[\r\n\0]/.test(v))return false;
   }
-  return p.get("client_id")===clientId&&!!p.get("tab_id");
+  return (p.get("client_id")===clientId||(web&&p.get("client_id")===WEB_CLIENT))&&!!p.get("tab_id");
 }
-export function selectRoute(method:string,url:string,callback:string):Route|null{
+function webAuthorization(p:URLSearchParams){
+  const keys=["client_id","redirect_uri","response_type","scope","state","code_challenge","code_challenge_method"];
+  return [...p].length===keys.length&&keys.every(k=>p.getAll(k).length===1)&&
+    p.get("client_id")===WEB_CLIENT&&p.get("redirect_uri")===WEB_CALLBACK&&p.get("response_type")==="code"&&p.get("scope")==="openid"&&
+    p.get("code_challenge_method")==="S256"&&/^[A-Za-z0-9_-]{43}$/.test(p.get("state")??"")&&/^[A-Za-z0-9_-]{43}$/.test(p.get("code_challenge")??"");
+}
+export function selectRoute(method:string,url:string,callback:string,web=false):Route|null{
   if(!validCallback(callback)||url.length>8192||!url.startsWith("/")||url.startsWith("//")||/[\r\n\\#\0]/.test(url))return null;
   let u:URL;try{u=new URL(url,origin);}catch{return null;}
   if(u.origin!==origin||u.pathname!==url.split("?")[0]||u.pathname.includes("%")||u.pathname.includes("//"))return null;
   const p=u.pathname;
+  if(web&&((method==="GET"&&!u.search&&/^\\/app(?:\\/(login|dashboard|clients|opportunities|inventory|finance|users))?$/.test(p))||(method==="GET"&&p==="/app/callback"&&u.search)||(method==="POST"&&p==="/app/logout"&&!u.search)))return {target:"web",path:p+u.search};
   if(!u.search&&((p==="/mcp"&&["GET","POST","DELETE"].includes(method))||(p===metadataPath&&method==="GET")))return {target:"mcp",path:p};
   if(method==="GET"&&p===asMetadataPath&&!u.search)return {target:"metadata",path:p};
   if(method==="GET"&&p===authorizationPath){
     // ChatGPT requests OIDC/offline scopes even when only the MCP resource scope is advertised.
     // Negotiate only the existing read scope; never forward offline_access or additional claims.
     const params=u.searchParams;
+    if(web&&webAuthorization(params))return {target:"issuer",path:p+u.search};
     if(params.getAll("scope").length===1&&params.get("scope")==="openid offline_access mobility:read"){
       params.set("scope",scope);
     }
@@ -52,7 +61,7 @@ export function selectRoute(method:string,url:string,callback:string):Route|null
   // Only login/common static resources, not the administrative or account-console themes.
   if(method==="GET"&&/^\/resources\/[A-Za-z0-9_-]+\/(?:login|common)\/[A-Za-z0-9_./-]+$/.test(p)&&p.split("/").every(x=>x!=="."&&x!==".."))return {target:"issuer",path:p+u.search};
   if(((p===realm+"/login-actions/authenticate"&&method==="POST")||
-      (p===realm+"/login-actions/required-action"&&["GET","POST"].includes(method)))&&browserSession(u.searchParams))
+      (p===realm+"/login-actions/required-action"&&["GET","POST"].includes(method)))&&browserSession(u.searchParams,web))
     return {target:"issuer",path:p+u.search,...(method==="POST"?{kind:"login" as const}:{})};
   if(method==="POST"&&!u.search&&p===tokenPath)return {target:"issuer",path:p,kind:"token"};
   if(method==="POST"&&!u.search&&p===revocationPath)return {target:"issuer",path:p,kind:"revoke"};

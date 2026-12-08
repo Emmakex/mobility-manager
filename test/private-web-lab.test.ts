@@ -46,7 +46,7 @@ test("private HTTP surface denies anonymous and unauthorized access; owner/comme
    });req.on("error",fail);req.end();
  });
  async function login(){
-   const a=await call("/app/login");assert.equal(a.status,303);
+   const a=await call("/app/login");assert.equal(a.status,303);assert.equal(a.headers["referrer-policy"],"no-referrer");
    const state=new URL(a.headers.location!).searchParams.get("state")!;
    const cookie=a.headers["set-cookie"]![0].split(";")[0];
    const q=new URLSearchParams({code:"fixture-code",state,iss:WEB_ISSUER,session_state:"opaque-session.state_ABC-0123"});
@@ -58,18 +58,21 @@ test("private HTTP surface denies anonymous and unauthorized access; owner/comme
    assert.equal((await call("/app/callback?"+invalid,cookie)).status,503);
    invalid.set("session_state","");
    assert.equal((await call("/app/callback?"+invalid,cookie)).status,503);
-   const c=await call("/app/callback?"+q,cookie);assert.equal(c.status,303);
+   const c=await call("/app/callback?"+q,cookie);assert.equal(c.status,303);assert.equal(c.headers["referrer-policy"],"no-referrer");
    assert.match(c.headers["set-cookie"]![1],/Secure; HttpOnly; SameSite=Strict/);
    return c.headers["set-cookie"]![1].split(";")[0];
  }
  try{
    assert.equal((await call("/app/clients")).status,401);assert.equal(reads,0);
-   const anon=await call("/app");assert.match(anon.body,/Iniciar sesión/);
+   const anon=await call("/app");assert.match(anon.body,/Iniciar sesión/);assert.equal(anon.headers["referrer-policy"],"no-referrer");
    const staff=await login();
-   const view=await call("/app/clients",staff);assert.equal(view.status,200);assert.match(view.body,/&lt;script&gt;Fixture&lt;\/script&gt;/);assert.doesNotMatch(view.body,/<script>/);assert.equal(reads,1);
+   const view=await call("/app/clients",staff);assert.equal(view.status,200);assert.equal(view.headers["referrer-policy"],"same-origin");assert.match(view.body,/&lt;script&gt;Fixture&lt;\/script&gt;/);assert.doesNotMatch(view.body,/<script>/);assert.equal(reads,1);
    assert.equal((await call("/app/users",staff)).status,403);assert.equal((await call("/app/finance",staff)).status,403);
    assert.equal((await call("/app/logout",staff,"POST","https://other.invalid")).status,403);
-   assert.equal((await call("/app/logout",staff,"POST",WEB_ORIGIN)).status,303);
+   assert.equal((await call("/app/logout",staff,"POST","null")).status,403);
+   assert.equal((await call("/app/logout",staff,"POST")).status,403);
+   assert.equal((await call("/app/clients",staff)).status,200);
+   const out=await call("/app/logout",staff,"POST",WEB_ORIGIN);assert.equal(out.status,303);assert.equal(out.headers.location,"/app");assert.match(out.headers["set-cookie"]![0],/Max-Age=0/);assert.equal(out.headers["referrer-policy"],"no-referrer");
    assert.equal((await call("/app/clients",staff)).status,401);
    tokenSubject=owner;const admin=await login();
    assert.equal((await call("/app/users",admin)).status,200);

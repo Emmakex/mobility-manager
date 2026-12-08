@@ -4,43 +4,32 @@
 import pathlib
 import sys
 
-OLD_MARKER = "        handle {\n            root * /etc/caddy/sites/.mobility-demo\n"
-NEW_MARKER = "        handle {\n            header {\n"
-FALLBACK = """        handle {
-            header {
-                Cache-Control no-store
-                Referrer-Policy no-referrer
-                X-Content-Type-Options nosniff
-                X-Robots-Tag "noindex, nofollow"
-            }
-            @home {
-                path /
-                method GET HEAD
-            }
-            handle @home {
-                redir /app 302
-            }
-            @notRead not method GET HEAD
-            handle @notRead {
-                respond "Method not allowed" 405
-            }
-            handle {
-                respond "Not found" 404
-            }
-        }
-    }
-}
-"""
+REPLACEMENTS = [
+    [
+        "rewrite * /index.html\n                file_server",
+        "rewrite * /index.html\n                redir /app 302"
+    ],
+    [
+        "rewrite * {path}.html\n                file_server",
+        "rewrite * {path}.html\n                respond \"Not found\" 404"
+    ],
+    [
+        "handle @css {\n                file_server",
+        "handle @css {\n                respond \"Not found\" 404"
+    ]
+]
+OLD_COMMENT = "# Combined candidate only. Replace the existing demo site only after separate approval."
+NEW_COMMENT = "# Private-only entry. Preserve route groups; never serve demo files."
 
 def check(old, new):
-    # Compare every byte of the connection and login asset route definitions.
-    if old.count(OLD_MARKER) != 1 or new.count(NEW_MARKER) != 1:
-        raise ValueError("FALLBACK_BOUNDARY_MISMATCH")
-    old_prefix = old.split(OLD_MARKER)[0]
-    new_prefix, _ = new.split(NEW_MARKER)
-    if old_prefix[old_prefix.index("mobility.kairoseth.com {"):] != new_prefix[new_prefix.index("mobility.kairoseth.com {"):]:
-        raise ValueError("CONNECTION_ROUTES_CHANGED")
-    if new[len(new_prefix):] != FALLBACK:
+    if old.count(OLD_COMMENT) != 1 or old.count("file_server") != 3:
+        raise ValueError("BASELINE_MISMATCH")
+    expected = old.replace(OLD_COMMENT, NEW_COMMENT, 1)
+    for before, after in REPLACEMENTS:
+        if expected.count(before) != 1:
+            raise ValueError("BASELINE_HANDLER_MISMATCH")
+        expected = expected.replace(before, after, 1)
+    if new != expected or "file_server" in new:
         raise ValueError("PRIVATE_FALLBACK_MISMATCH")
 
 if __name__ == "__main__":

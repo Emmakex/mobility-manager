@@ -4,7 +4,19 @@ set -Eeuo pipefail
 set +x
 umask 077
 fail(){ echo "$1" >&2; exit 1; }
-[[ "$(id -un)" == ubuntu && "$(hostname -s)" == kairoseth-devops-01 && "$#" == 1 && "$1" == apply ]] || fail OPERATOR_APPLY_REQUIRED
+[[ "$(id -un)" == ubuntu && "$(hostname -s)" == kairoseth-devops-01 ]] || fail OPERATOR_HOST_REQUIRED
+MODE="${1:-}"
+PREVIOUS=""
+case "$MODE:$#" in
+ apply:1) ;;
+ resume:2)
+  PREVIOUS="$2"
+  [[ "$PREVIOUS" == "$HOME"/.mobility-web-install.* && "$(dirname "$PREVIOUS")" == "$HOME" && -d "$PREVIOUS" && ! -L "$PREVIOUS" ]] || fail INVALID_PREVIOUS_EVIDENCE
+  [[ "$(stat -c '%u:%a' "$PREVIOUS")" == "$(id -u):700" ]] || fail INVALID_PREVIOUS_EVIDENCE
+  [[ -f "$PREVIOUS/runtime-rolled-back" && ! -L "$PREVIOUS/runtime-rolled-back" && "$(stat -c '%u:%a:%s' "$PREVIOUS/runtime-rolled-back")" == "$(id -u):600:0" ]] || fail PREVIOUS_ROLLBACK_NOT_CONFIRMED
+  ;;
+ *) fail OPERATOR_APPLY_OR_RESUME_REQUIRED ;;
+esac
 [[ "${GITHUB_ACTIONS:-}" != true ]] || fail LIVE_APPLY_FORBIDDEN_IN_CI
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="/opt/mobility-runtime/node/bin:$PATH"
@@ -40,9 +52,9 @@ grep -Fxq TOTP_CONFIGURED=True <<<"$STATUS"
 grep -Fxq REQUIRED_ACTIONS=0 <<<"$STATUS"
 python3 "$ROOT/scripts/check-private-gateway.py"
 python3 "$ROOT/scripts/check-private-proxy.py"
-sudo -n bash -s -- "$ROOT" <<'PREFLIGHT'
+sudo -n bash -s -- "$ROOT" "$MODE" "$PREVIOUS" <<'PREFLIGHT'
 set -Eeuo pipefail
-ROOT="$1"
+ROOT="$1"; MODE="$2"; PREVIOUS="$3"
 for unit in mobility-connection-gateway.service mobility-connection-proxy.service mobility-crm-dashboard.socket mobility-caddy-bridge.socket mobility-crm-health.service; do
  systemctl is-active --quiet "$unit"
 done
@@ -52,12 +64,37 @@ test -S /run/mobility-crm-dashboard.sock
 test ! -L /run/mobility-crm-dashboard.sock
 test "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge 1048576
 df -Pk /opt | awk 'NR==2 {ok=($4-1048576 >= $2/5)} END {exit !ok}'
-if getent passwd mobility-web >/dev/null || getent group mobility-web >/dev/null; then
- echo MOBILITY_WEB_IDENTITY_ALREADY_EXISTS >&2; exit 1
-fi
-for p in /etc/mobility-web /opt/mobility-web /opt/mobility-web-proxy /etc/systemd/system/mobility-private-web.service /etc/systemd/system/mobility-connection-proxy.service.d/92-web.conf /etc/systemd/system/mobility-crm-dashboard.socket.d/92-web.conf; do
+for p in /etc/systemd/system/mobility-private-web.service /etc/systemd/system/mobility-connection-proxy.service.d/92-web.conf /etc/systemd/system/mobility-crm-dashboard.socket.d/92-web.conf; do
  test ! -e "$p" && test ! -L "$p"
 done
+if [[ "$MODE" == apply ]]; then
+ if getent passwd mobility-web >/dev/null || getent group mobility-web >/dev/null; then
+  echo MOBILITY_WEB_IDENTITY_ALREADY_EXISTS >&2; exit 1
+ fi
+ for p in /etc/mobility-web /opt/mobility-web /opt/mobility-web-proxy; do
+  test ! -e "$p" && test ! -L "$p"
+ done
+else
+ # Reuse only the exact inactive staged release and the confirmed prior rollback.
+ ! systemctl is-active --quiet mobility-private-web.service
+ [[ "$(id -gn mobility-web)" == mobility-web && "$(id -G mobility-web)" == "$(id -g mobility-web)" ]]
+ [[ "$(getent passwd mobility-web | cut -d: -f6-7)" == /nonexistent:/usr/sbin/nologin ]]
+ [[ "$(getent group mobility-web | cut -d: -f4)" == "" ]]
+ [[ ! -L /etc/mobility-web && "$(stat -c '%U:%G:%a' /etc/mobility-web)" == root:mobility-web:710 ]]
+ [[ -f /etc/mobility-web/web.json && ! -L /etc/mobility-web/web.json && "$(stat -c '%U:%G:%a' /etc/mobility-web/web.json)" == mobility-web:mobility-web:400 ]]
+ [[ -f "$PREVIOUS/web.json" && ! -L "$PREVIOUS/web.json" ]]
+ cmp -s "$PREVIOUS/web.json" /etc/mobility-web/web.json
+ cmp -s "$PREVIOUS/caddy.before" /srv/kairoseth/edge/sites/mobility-demo.caddy
+ cmp -s "$PREVIOUS/proxy.before" /etc/mobility-connection/proxy-callback.json
+ for p in /opt/mobility-web /opt/mobility-web-proxy; do
+  [[ -d "$p" && ! -L "$p" && -d "$p/app" && ! -L "$p/app" ]]
+  [[ -z "$(find "$p" -xdev \( ! -user root -o ! -group root -o \( ! -type l -a -perm /022 \) -o \( ! -type f -a ! -type d -a ! -type l \) \) -print -quit)" ]]
+  for f in src node_modules package.json; do
+   diff -qr --no-dereference "$ROOT/$f" "$p/app/$f" >/dev/null
+  done
+ done
+ echo MOBILITY_WEB_STAGED_RELEASE_REUSE_OK
+fi
 test -z "$(systemctl show mobility-connection-proxy.service -p DropInPaths --value)"
 test -z "$(systemctl show mobility-crm-dashboard.socket -p DropInPaths --value)"
 cmp -s "$ROOT/deploy/edge/mobility.kairoseth.com.caddy" /srv/kairoseth/edge/sites/mobility-demo.caddy
@@ -78,11 +115,11 @@ echo MOBILITY_WEB_INSTALL_BASELINE_OK
 PREFLIGHT
 python3 "$ROOT/scripts/provision-private-web-client.py" apply "$WORK"
 APPLIED=1
-sudo -n bash -s -- "$ROOT" "$WORK" "$(id -u)" "$(id -g)" <<'ROOT_APPLY'
+sudo -n bash -s -- "$ROOT" "$WORK" "$(id -u)" "$(id -g)" "$MODE" <<'ROOT_APPLY'
 set -Eeuo pipefail
 set +x
 umask 077
-ROOT="$1"; WORK="$2"; OP_UID="$3"; OP_GID="$4"
+ROOT="$1"; WORK="$2"; OP_UID="$3"; OP_GID="$4"; MODE="$5"
 BASE=/etc/mobility-connection
 PROXY=mobility-connection-proxy.service
 WEB=mobility-private-web.service
@@ -170,16 +207,20 @@ cp -p "$SITE" "$WORK/caddy.before"
 cp -p "$BASE/proxy-callback.json" "$WORK/proxy.before"
 docker exec "$EDGE" caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile 2>/dev/null | python3 "$ROOT/scripts/check-mobility-edge-logging.py" baseline > "$WORK/edge-other.before"
 static_hashes > "$WORK/static.before"
-useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin mobility-web
-install -d -o root -g mobility-web -m 0710 /etc/mobility-web
+if [[ "$MODE" == apply ]]; then
+ useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin mobility-web
+ install -d -o root -g mobility-web -m 0710 /etc/mobility-web
+ for path in /opt/mobility-web /opt/mobility-web-proxy; do
+  install -d -o root -g root -m 0755 "$path/app"
+  for f in src node_modules package.json; do cp -a --no-preserve=ownership "$ROOT/$f" "$path/app/"; done
+  chown -hR root:root "$path"
+  chmod -R go-w "$path"
+  chmod -R a+rX "$path"
+ done
+fi
+# Provisioning already confirmed that no client with the web clientId existed.
+# Replace only the revoked previous secret with a fresh locally generated secret.
 install -o mobility-web -g mobility-web -m 0400 "$WORK/web.json" /etc/mobility-web/web.json
-for path in /opt/mobility-web /opt/mobility-web-proxy; do
- install -d -o root -g root -m 0755 "$path/app"
- for f in src node_modules package.json; do cp -a --no-preserve=ownership "$ROOT/$f" "$path/app/"; done
- chown -hR root:root "$path"
- chmod -R go-w "$path"
- chmod -R a+rX "$path"
-done
 as_web(){ runuser -u mobility-web -g mobility-web -G mobility-connection -- "$@"; }
 as_proxy(){ runuser -u mobility-proxy -g mobility-proxy -G mobility-connection -- "$@"; }
 as_web test -r /etc/mobility-web/web.json
@@ -218,11 +259,26 @@ systemctl start "$SOCKET"
 as_web test -w "$SOCK"
 runuser -u mobility-connection -- test -w "$SOCK"
 if as_proxy test -w "$SOCK" || runuser -u mobility-runtime -- test -w "$SOCK" || runuser -u nobody -- test -w "$SOCK"; then fail SOCKET_EXPOSURE; fi
+# Explicitly start the existing worker with the socket already listening.
+systemctl start "$WORKER"
+wait_ready "$WORKER" MOBILITY_DASHBOARD_WORKER_READY || fail MOBILITY_WEB_CRM_WORKER_NOT_READY
+echo MOBILITY_WEB_CRM_WORKER_READY
+# Bounded retry only for these read-only startup probes. No business data or raw errors logged.
 as_web "$NODE" --experimental-strip-types --input-type=module -e '
 import {createSocketReader} from "file:///opt/mobility-web/app/src/crm/dashboard-ipc.ts";
 const r=createSocketReader(),p={offset:0,limit:1};
-try {await r.dashboard();await r.listClients(p);await r.listOpportunities(p);await r.listInventory(p);console.log("MOBILITY_WEB_REAL_READ_IPC_OK");}
-catch{process.exitCode=1;}' 
+const checks=[["DASHBOARD",()=>r.dashboard()],["CLIENTS",()=>r.listClients(p)],["OPPORTUNITIES",()=>r.listOpportunities(p)],["INVENTORY",()=>r.listInventory(p)]];
+for(const [name,read] of checks){
+ let ok=false;
+ for(let attempt=1;attempt<=3;attempt++){
+  const start=Date.now();
+  try{await read();console.log("MOBILITY_WEB_IPC_"+name+"_OK "+(Date.now()-start)+"ms attempt="+attempt);ok=true;break;}
+  catch{console.error("MOBILITY_WEB_IPC_"+name+"_FAILED "+(Date.now()-start)+"ms attempt="+attempt);if(attempt<3)await new Promise(r=>setTimeout(r,2000));}
+ }
+ if(!ok){process.exitCode=1;break;}
+}
+if(!process.exitCode)console.log("MOBILITY_WEB_REAL_READ_IPC_OK");
+'
 systemctl start "$WEB"
 wait_ready "$WEB" MOBILITY_PRIVATE_WEB_LISTENER_READY || fail WEB_NOT_READY
 [[ "$(ss -H -ltn 'sport = :18087' | awk '{print $4}')" == 127.0.0.1:18087 ]] || fail WEB_BIND_MISMATCH

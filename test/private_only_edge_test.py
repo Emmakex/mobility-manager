@@ -27,7 +27,8 @@ class PrivateOnly(unittest.TestCase):
 
     def test_rejects_demo_and_external_redirect(self):
         for changed in (
-            new.replace("redir /app 302", "redir https://other.example 302"),
+            new.replace("redir * /app 302", "redir * https://other.example 302"),
+            new.replace("redir * /app 302", "redir /app 302"),
             new.replace("respond \"Not found\" 404", "file_server"),
             new.replace("not method GET HEAD", "not method GET HEAD POST"),
             new.replace("rewrite * /index.html", "rewrite * /other.html"),

@@ -7,7 +7,7 @@ import sys
 REPLACEMENTS = [
     [
         "rewrite * /index.html\n                file_server",
-        "rewrite * /index.html\n                redir /app 302"
+        "rewrite * /index.html\n                redir * /app 302"
     ],
     [
         "rewrite * {path}.html\n                file_server",

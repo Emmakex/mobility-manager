@@ -41,7 +41,7 @@ mobility.kairoseth.com {
             @home path /
             handle @home {
                 rewrite * /index.html
-                redir /app 302
+                redir * /app 302
             }
             @pages path /clientes /oportunidades /transportes /flota /inventario /finanzas /agenda /revisiones
             handle @pages {

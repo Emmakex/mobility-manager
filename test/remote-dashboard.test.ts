@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtemp,rm} from "node:fs/promises";
+import {mkdtemp,rm,writeFile,symlink,chmod} from "node:fs/promises";
+import {dashboardEnabled} from "../src/runtime/connection-gateway.ts";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {DASHBOARD_LABELS,RECORD_CAPACITY} from "../src/crm/schema.ts";
@@ -39,4 +40,18 @@ test("authenticated dashboard profile exposes only status and dashboard",async()
     const good=await rpc("tools/call",{name:"mobility_get_dashboard",arguments:{}},"valid");assert.equal(good.status,200);
     const result=await good.json() as {result:{structuredContent:unknown}};assert.deepEqual(result.result.structuredContent,fixture());assert.equal(calls,1);
   }finally{await app.close();}
+});
+
+test("dashboard switch is absent by default and rejects unsafe file custody",async()=>{
+  const dir=await mkdtemp(join(tmpdir(),"mobility-dashboard-switch-")),path=join(dir,"dashboard.enabled");
+  try{
+    assert.equal(await dashboardEnabled(path),false);
+    await writeFile(path,"dashboard-read\n",{mode:0o644});
+    await assert.rejects(dashboardEnabled(path),/INVALID_DASHBOARD_SWITCH/);
+    await chmod(path,0o444);
+    if(process.getuid?.()===0&&process.getgid?.()===0)assert.equal(await dashboardEnabled(path),true);
+    else await assert.rejects(dashboardEnabled(path),/INVALID_DASHBOARD_SWITCH/);
+    await symlink(path,join(dir,"alias"));
+    await assert.rejects(dashboardEnabled(join(dir,"alias")),/INVALID_DASHBOARD_SWITCH/);
+  }finally{await rm(dir,{recursive:true,force:true});}
 });

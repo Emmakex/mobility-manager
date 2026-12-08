@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 set +x
 umask 077
-[[ "$(id -u)" != 0 && ( "$#" == 1 || ( "$#" == 2 && "$2" == dual ) ) && "$(node --version)" == v22.16.0 ]] || { echo OPERATOR_NODE22_REQUIRED; exit 1; }
+[[ "$(id -u)" != 0 && ( "$#" == 1 || ( "$#" == 2 && ( "$2" == dual || "$2" == enrolled ) ) ) && "$(node --version)" == v22.16.0 ]] || { echo OPERATOR_NODE22_REQUIRED; exit 1; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIR="$(realpath -e "$1")"
 DUAL="${2:-}"
@@ -14,7 +14,7 @@ case "$DIR" in "$HOME"/.mobility-backup-work.*/restore|"$HOME"/.mobility-restore
 for name in config.json postgres.env keycloak.env public-identity.json tls.crt tls.key identity.dump; do
   [[ -f "$DIR/$name" && ! -L "$DIR/$name" && "$(stat -c '%u' "$DIR/$name")" == "$(id -u)" ]] || fail RESTORE_FILE_INVALID
 done
-if [[ "$DUAL" == dual ]]; then
+if [[ "$DUAL" == dual || "$DUAL" == enrolled ]]; then
   for name in private.json realm.json public-identity.json; do
     p="$DIR/connection-$name"
     [[ -f "$p" && ! -L "$p" && "$(stat -c '%u:%a' "$p")" == "$(id -u):600" && "$(stat -c '%s' "$p")" -le 65536 ]] || fail CONNECTION_RESTORE_FILE_INVALID
@@ -24,6 +24,12 @@ if [[ "$DUAL" == dual ]]; then
   for name in private.json realm.json public-identity.json; do
     install -m 0600 "$DIR/connection-$name" "$DIR/connection/$name"
   done
+  if [[ "$DUAL" == enrolled ]]; then
+    p="$DIR/connection-owner-enrollment.json"
+    [[ -f "$p" && ! -L "$p" && "$(stat -c '%u:%a' "$p")" == "$(id -u):600" && "$(stat -c '%s' "$p")" -le 65536 ]] || fail ENROLLMENT_RESTORE_FILE_INVALID
+  else
+    [[ ! -e "$DIR/connection-owner-enrollment.json" && ! -L "$DIR/connection-owner-enrollment.json" ]] || fail ENROLLED_RESTORE_REQUIRED
+  fi
   FEATURES=(--features=resource-indicators)
 else
   for name in private.json realm.json public-identity.json; do
@@ -116,10 +122,25 @@ done
 sha256sum -c "$WORK/identity.sha256" >/dev/null
 echo MOBILITY_RESTORED_REALM_SIGNING_KEYS_MATCH
 echo MOBILITY_RESTORED_ISSUER_SIGNATURE_OK
-if [[ "$DUAL" == dual ]]; then
+if [[ "$DUAL" == dual || "$DUAL" == enrolled ]]; then
   [[ "$(docker inspect --format '{{.State.Pid}}' "$KC")" == "$PID" ]] || fail RESTORE_ISSUER_PID_CHANGED
   [[ -z "$("${NS[@]}" ip -4 route show default)" && -z "$("${NS[@]}" ip -6 route show default)" ]] || fail RESTORE_NETWORK_HAS_DEFAULT_ROUTE
-  "${AS_OPERATOR[@]}" env -i PATH=/usr/bin:/bin HOME="$HOME" /usr/bin/python3 "$ROOT/scripts/check-private-connection-realm.py" restore "$DIR"
+  CHECK=restore
+  if [[ "$DUAL" == enrolled ]]; then CHECK=restore-enrolled; fi
+  "${AS_OPERATOR[@]}" env -i PATH=/usr/bin:/bin HOME="$HOME" /usr/bin/python3 "$ROOT/scripts/check-private-connection-realm.py" "$CHECK" "$DIR"
+  if [[ "$DUAL" == enrolled ]]; then
+    mkdir -m 700 "$WORK/project-resource" "$WORK/project-proxy"
+    PYTHONPATH="$ROOT/scripts" python3 - "$DIR" "$WORK" <<'PY'
+import sys,pathlib
+from prepare_connection_resource import project as resource
+from prepare_proxy_public_config import project as proxy
+d,w=map(pathlib.Path,sys.argv[1:])
+resource(d/"connection",d,w/"project-resource")
+proxy(d/"connection",w/"project-proxy")
+print("MOBILITY_RESTORED_STATUS_PROJECTION_OK")
+PY
+    echo MOBILITY_POST_ENROLLMENT_RESTORE_OK
+  fi
   cmp "$DIR/connection-public-identity.json" "$DIR/connection/public-identity.json" || fail CONNECTION_IDENTITY_CHANGED
   echo MOBILITY_DUAL_REALM_RESTORE_OK
 fi

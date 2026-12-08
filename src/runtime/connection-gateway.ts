@@ -5,7 +5,8 @@ import {z} from "zod";
 import {readPrivateFile} from "../auth/private-file.ts";
 import {MobilityResourcePolicy} from "../auth/mcp-resource.ts";
 import {createPrivateConnectionIntrospector} from "../auth/private-connection-introspection.ts";
-import {startMobilityConnectionGateway} from "../mcp/oauth-http-lab.ts";
+import {startMobilityConnectionGateway,startMobilityDashboardGateway} from "../mcp/oauth-http-lab.ts";
+import {readDashboardSocket} from "../crm/dashboard-ipc.ts";
 const BASE="/etc/mobility-connection";
 const CONFIG=BASE+"/resource.json",TRUST=BASE+"/issuer-trust.pem";
 const resource="https://mobility.kairoseth.com/mcp";
@@ -13,7 +14,7 @@ const issuer="https://mobility.kairoseth.com/realms/mobility-connection";
 const schema=z.object({
   resource:z.literal(resource),issuer:z.literal(issuer),clientId:z.literal(resource),
   clientSecret:z.string().regex(/^[a-f0-9]{64}$/),ownerSubject:z.string().uuid(),
-  workspaceId:z.literal("mobility-owner"),profile:z.literal("status")
+  workspaceId:z.literal("mobility-owner"),profile:z.enum(["status","dashboard"])
 }).strict();
 export function parseConnectionConfig(raw:string){return schema.parse(JSON.parse(raw));}
 async function rootDirectory(path:string){
@@ -39,12 +40,12 @@ async function main(){
   const cfg=parseConnectionConfig(await readPrivateFile(CONFIG,8192));
   await loadTrust(); // Validate file custody at startup; certificate and TLS are validated at every introspection.
   const introspect=createPrivateConnectionIntrospector({clientId:cfg.clientId,clientSecret:cfg.clientSecret,loadCa:loadTrust});
-  const policy=new MobilityResourcePolicy({resource:cfg.resource,issuer:cfg.issuer,clientId:"mobility-chatgpt",ownerSubject:cfg.ownerSubject,workspaceId:cfg.workspaceId},{introspect,profile:"status"});
-  const gateway=await startMobilityConnectionGateway(policy);
+  const policy=new MobilityResourcePolicy({resource:cfg.resource,issuer:cfg.issuer,clientId:"mobility-chatgpt",ownerSubject:cfg.ownerSubject,workspaceId:cfg.workspaceId},{introspect,profile:cfg.profile});
+  const gateway=cfg.profile==="dashboard"?await startMobilityDashboardGateway(policy,()=>readDashboardSocket()):await startMobilityConnectionGateway(policy);
   let closing=false;
   const close=()=>{if(closing)return;closing=true;void gateway.close().catch(()=>{process.exitCode=1;});};
   process.once("SIGTERM",close);process.once("SIGINT",close);
-  console.log("MOBILITY_CONNECTION_STATUS_LISTENER_READY");
+  console.log(cfg.profile==="dashboard"?"MOBILITY_CONNECTION_DASHBOARD_LISTENER_READY":"MOBILITY_CONNECTION_STATUS_LISTENER_READY");
 }
 if(process.argv[1]&&import.meta.url===new URL("file://"+process.argv[1]).href){
   main().catch(()=>{console.error("MOBILITY_CONNECTION_STARTUP_FAILED");process.exitCode=1;});

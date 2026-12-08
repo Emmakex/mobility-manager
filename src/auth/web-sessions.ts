@@ -1,0 +1,52 @@
+// Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+// Browser OAuth transaction/session laboratory. Provider must be trusted and fixed by server.
+// No tokens in browser cookies; no refresh or ID-token authentication in this slice.
+import {createHash,randomBytes,timingSafeEqual} from "node:crypto";
+import {WEB_ISSUER,WEB_CLIENT,WEB_CALLBACK,WebAccessPolicy} from "./web-access.ts";
+const secret=()=>randomBytes(32).toString("base64url");
+const hash=(v:string)=>createHash("sha256").update(v).digest("base64url");
+const opaque=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z0-9_-]{43}$/.test(v);
+const equal=(a:string,b:string)=>timingSafeEqual(Buffer.from(a),Buffer.from(b));
+type Provider={exchange:(code:string,verifier:string)=>Promise<string>;introspect:(token:string)=>Promise<unknown>};
+export class WebSessions{
+ #pending=new Map<string,{state:string;verifier:string;expires:number}>();
+ #sessions=new Map<string,{token:string;subject:string;expires:number}>();
+ #policy:WebAccessPolicy;#provider:Provider;#now:()=>number;
+ constructor(policy:WebAccessPolicy,provider:Provider,now=Date.now){this.#policy=policy;this.#provider=provider;this.#now=now;}
+ #purge(){
+   const now=this.#now();
+   for(const [k,v] of this.#pending)if(v.expires<=now)this.#pending.delete(k);
+   for(const [k,v] of this.#sessions)if(v.expires<=now)this.#sessions.delete(k);
+ }
+ begin(){
+   this.#purge();if(this.#pending.size>=100)throw Error("LOGIN_CAPACITY");
+   const cookie=secret(),state=secret(),verifier=secret();
+   this.#pending.set(hash(cookie),{state,verifier,expires:this.#now()+300000});
+   const q=new URLSearchParams({client_id:WEB_CLIENT,redirect_uri:WEB_CALLBACK,response_type:"code",scope:"openid",state,code_challenge:hash(verifier),code_challenge_method:"S256"});
+   return {cookie,location:WEB_ISSUER+"/protocol/openid-connect/auth?"+q};
+ }
+ async complete(cookie:unknown,state:unknown,code:unknown,issuer:unknown){
+   this.#purge();
+   if(!opaque(cookie)||!opaque(state)||typeof code!=="string"||code.length<1||code.length>2048||!/^[A-Za-z0-9._~-]+$/.test(code)||issuer!==WEB_ISSUER)throw Error("LOGIN_INVALID");
+   const k=hash(cookie),p=this.#pending.get(k);
+   if(!p||!equal(state,p.state))throw Error("LOGIN_INVALID");
+   this.#pending.delete(k); // no replay even when provider fails
+   const token=await this.#provider.exchange(code,p.verifier);
+   if(typeof token!=="string"||token.length>16384||!/^[A-Za-z0-9._~+\/-]+=*$/.test(token))throw Error("LOGIN_INVALID");
+   const principal=this.#policy.authorize(await this.#provider.introspect(token),this.#now());
+   if(!principal||this.#sessions.size>=100)throw Error("LOGIN_DENIED");
+   const id=secret();
+   this.#sessions.set(hash(id),{token,subject:principal.subject,expires:Math.min(principal.expiresAt,this.#now()+900000)});
+   return id;
+ }
+ async principal(cookie:unknown){
+   this.#purge();if(!opaque(cookie))return null;
+   const k=hash(cookie),s=this.#sessions.get(k);if(!s)return null;
+   try{
+     const p=this.#policy.authorize(await this.#provider.introspect(s.token),this.#now());
+     if(!p||p.subject!==s.subject||s.expires<=this.#now()||this.#sessions.get(k)!==s){this.#sessions.delete(k);return null;}
+     return {...p,expiresAt:Math.min(p.expiresAt,s.expires)};
+   }catch{this.#sessions.delete(k);return null;}
+ }
+ logout(cookie:unknown){if(opaque(cookie))this.#sessions.delete(hash(cookie));}
+}

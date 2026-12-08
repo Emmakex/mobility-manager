@@ -20,6 +20,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: bash -n scripts/install-remote-dashboard.sh && bash -n scripts/install-remote-records.sh
       - run: bash -n scripts/install-private-web.sh && python3 -m py_compile scripts/provision-private-web-client.py scripts/web_client_config.py
+      - run: python3 test/mobility_edge_logging_test.py
       - run: npm run typecheck
       - run: npm test
       - run: node --test test/private-db-port.test.mjs

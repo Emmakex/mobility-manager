@@ -41,3 +41,12 @@ echo MOBILITY_DUAL_REALM_ENCRYPTED_RECOVERY_LAB_OK
 
 # Test the real proxy, fixed-port status gateway and isolated production-shaped Keycloak.
 node --experimental-strip-types scripts/check-real-connection-proxy.ts
+# The real enrollment lab leaves the disposable owner disabled and logged out.
+# Verify the new encrypted recovery format only after enrollment, not against the original fixture.
+if bash scripts/backup-private-identity.sh lab dual >"$HOME/.mobility-pre-enrollment-backup-test.log" 2>&1; then
+  echo LEGACY_BACKUP_ACCEPTED_ENROLLED_OWNER >&2
+  exit 1
+fi
+grep -Fx MOBILITY_PRIVATE_CONNECTION_CHECK_FAILED_STAGE=ADMIN_READ "$HOME/.mobility-pre-enrollment-backup-test.log"
+bash scripts/backup-private-identity.sh lab enrolled
+echo MOBILITY_POST_ENROLLMENT_RECOVERY_LAB_OK

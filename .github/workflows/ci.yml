@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: bash -n scripts/install-remote-dashboard.sh
+      - run: bash -n scripts/install-remote-dashboard.sh && bash -n scripts/install-remote-records.sh
       - run: npm run typecheck
       - run: npm test
       - run: node --test test/private-db-port.test.mjs

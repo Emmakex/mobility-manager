@@ -148,6 +148,8 @@ export class GoogleSheetsReader implements CrmReader {
     return {asOf:new Date().toISOString(),customers,opportunities,inventory,metrics,financial};
   }
   async dashboard(){const s=await this.snapshot();return {source:"google-sheets",asOf:s.asOf,actualResultsAvailable:true,currency:"EUR",taxBasis:"net-of-VAT",metrics:s.metrics,financial:s.financial,inventoryCount:s.inventory.length,capacityPerTab:RECORD_CAPACITY,warnings:["Only formula sentinel presence checked","Snapshot spans multiple requests; concurrent edits may affect consistency","Operating result excludes tax, depreciation and owner remuneration"]};}
+  // Internal planning snapshot only; no new public tool or fields.
+  async clientOperationSnapshot(){const s=await this.snapshot();return {source:"google-sheets" as const,asOf:s.asOf,rows:s.customers};}
   async listClients(p:Page,line?:Line){const s=await this.snapshot();return page(s.customers.filter(c=>!line||c.line===line||c.line==="Ambas"),p,s.asOf);}
   async listOpportunities(p:Page,line?:Line){const s=await this.snapshot();return page(s.opportunities.filter(c=>!line||c.line===line),p,s.asOf);}
   async listInventory(p:Page,kind?:"Furgoneta"|"Turismo"){const s=await this.snapshot();return page(s.inventory.filter(c=>!kind||c.kind===kind),p,s.asOf);}

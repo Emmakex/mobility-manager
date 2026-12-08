@@ -47,7 +47,10 @@ export async function startPrivateWebLab(o:Options){
        if(req.method==="GET"&&path.startsWith("/app/callback?")){
          const q=new URLSearchParams(path.slice("/app/callback?".length));
          const keys=[...q.keys()];
-         if(keys.length!==3||new Set(keys).size!==3||keys.some(k=>!["code","state","iss"].includes(k)))throw Error("LOGIN_INVALID");
+         // Keycloak authorization-code responses can also contain session_state.
+         // It is optional, validated but never used as application authentication.
+         const sessionState=q.get("session_state");
+         if(keys.length<3||keys.length>4||new Set(keys).size!==keys.length||keys.some(k=>!["code","state","iss","session_state"].includes(k))||!["code","state","iss"].every(k=>q.has(k))||(sessionState!==null&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionState)))throw Error("LOGIN_INVALID");
          const id=await o.sessions.complete(readCookie(req,LOGIN),q.get("state"),q.get("code"),q.get("iss"));
          o.sessions.logout(token);
          send(res,303,"",{location:"/app","set-cookie":[cookie(LOGIN,"",0,true),cookie(SESSION,id,900)]});return;

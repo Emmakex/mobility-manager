@@ -10,8 +10,8 @@ export function parseProxyConfig(raw:string){
   const v:unknown=JSON.parse(raw);
   if(!v||typeof v!=="object"||Array.isArray(v))throw Error("INVALID_PROXY_CONFIG");
   const x=v as Record<string,unknown>;
-  if(Object.keys(x).length!==2||x.profile!=="status"||typeof x.callback!=="string"||!validCallback(x.callback))throw Error("INVALID_PROXY_CONFIG");
-  return Object.freeze({callback:x.callback,profile:"status" as const});
+  if(Object.keys(x).length!==2||!(x.profile==="status"||x.profile==="status-web")||typeof x.callback!=="string"||!validCallback(x.callback))throw Error("INVALID_PROXY_CONFIG");
+  return Object.freeze({callback:x.callback,profile:x.profile as "status"|"status-web"});
 }
 async function rootDirectory(path:string){
   const s=await lstat(path);
@@ -34,7 +34,7 @@ async function main(){
   const cfg=parseProxyConfig(await publicFile("proxy-callback.json",4096));
   const loadCa=()=>publicFile("issuer-trust.pem",32768);
   trustedCa(await loadCa());
-  const proxy=await startPrivateConnectionProxy({callback:cfg.callback,loadCa});
+  const proxy=await startPrivateConnectionProxy({callback:cfg.callback,loadCa,web:cfg.profile==="status-web"});
   let closing=false;
   const close=()=>{if(closing)return;closing=true;void proxy.close().catch(()=>{process.exitCode=1;});};
   process.once("SIGTERM",close);process.once("SIGINT",close);

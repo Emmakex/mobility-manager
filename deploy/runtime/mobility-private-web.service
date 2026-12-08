@@ -1,0 +1,35 @@
+# Candidate: no installer, not deployed.
+[Unit]
+Description=Mobility Manager private web application
+After=network-online.target mobility-crm-dashboard.socket
+Wants=network-online.target
+Requires=mobility-crm-dashboard.socket
+[Service]
+Type=simple
+User=mobility-web
+Group=mobility-web
+# Read current public trust through existing root-owned directory only.
+SupplementaryGroups=mobility-connection
+WorkingDirectory=/opt/mobility-web/app
+ExecStart=/opt/mobility-runtime/node/bin/node --experimental-strip-types /opt/mobility-web/app/src/runtime/private-web-runtime.ts
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=15s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryMax=192M
+CPUQuota=50%
+TasksMax=32
+[Install]
+WantedBy=multi-user.target

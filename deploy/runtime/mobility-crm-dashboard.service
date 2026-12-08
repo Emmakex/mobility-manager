@@ -1,0 +1,32 @@
+# Candidate: existing workload identity; no OAuth or admin credentials.
+[Unit]
+Description=Mobility aggregate CRM dashboard worker
+Requires=mobility-crm-dashboard.socket
+After=mobility-crm-dashboard.socket network-online.target docker.service
+Wants=network-online.target
+[Service]
+Type=simple
+User=mobility-runtime
+Group=mobility-runtime
+WorkingDirectory=/opt/mobility-dashboard/app
+EnvironmentFile=/etc/mobility-runtime/runtime.env
+ExecStart=/opt/mobility-runtime/node/bin/node --experimental-strip-types /opt/mobility-dashboard/app/src/runtime/crm-dashboard-worker.ts
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=15s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryMax=384M
+CPUQuota=50%
+TasksMax=64

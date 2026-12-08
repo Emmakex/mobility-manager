@@ -5,7 +5,8 @@ import {z} from "zod";
 import {readPrivateFile} from "../auth/private-file.ts";
 import {MobilityResourcePolicy} from "../auth/mcp-resource.ts";
 import {createPrivateConnectionIntrospector} from "../auth/private-connection-introspection.ts";
-import {startMobilityConnectionGateway} from "../mcp/oauth-http-lab.ts";
+import {startMobilityConnectionGateway,startMobilityDashboardGateway} from "../mcp/oauth-http-lab.ts";
+import {readDashboardSocket} from "../crm/dashboard-ipc.ts";
 const BASE="/etc/mobility-connection";
 const CONFIG=BASE+"/resource.json",TRUST=BASE+"/issuer-trust.pem";
 const resource="https://mobility.kairoseth.com/mcp";
@@ -33,18 +34,33 @@ async function loadTrust(){
     return new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,n));
   }finally{await fd.close();}
 }
+// The root-owned deployment switch is separate from the backed-up identity.
+export async function dashboardEnabled(path=BASE+"/dashboard.enabled"){
+  let stat;
+  try{stat=await lstat(path);}catch(e){if((e as NodeJS.ErrnoException).code==="ENOENT")return false;throw e;}
+  if(!stat.isFile()||stat.isSymbolicLink()||stat.uid!==0||stat.gid!==0||(stat.mode&0o777)!==0o444||stat.size!==15)throw Error("INVALID_DASHBOARD_SWITCH");
+  const fd=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  try{
+    const s=await fd.stat();
+    if(s.dev!==stat.dev||s.ino!==stat.ino||s.uid!==0||s.gid!==0||(s.mode&0o777)!==0o444||s.size!==15)throw Error("INVALID_DASHBOARD_SWITCH");
+    const buffer=Buffer.alloc(16);const read=await fd.read(buffer,0,buffer.length,0);
+    if(read.bytesRead!==15||buffer.subarray(0,15).toString("utf8")!=="dashboard-read\n")throw Error("INVALID_DASHBOARD_SWITCH");
+    return true;
+  }finally{await fd.close();}
+}
 async function main(){
   if(process.argv.length!==2||typeof process.getuid!=="function"||process.getuid()===0)throw Error("INVALID_CONNECTION_RUNTIME");
   await rootDirectory("/etc");await rootDirectory(BASE);
   const cfg=parseConnectionConfig(await readPrivateFile(CONFIG,8192));
   await loadTrust(); // Validate file custody at startup; certificate and TLS are validated at every introspection.
   const introspect=createPrivateConnectionIntrospector({clientId:cfg.clientId,clientSecret:cfg.clientSecret,loadCa:loadTrust});
-  const policy=new MobilityResourcePolicy({resource:cfg.resource,issuer:cfg.issuer,clientId:"mobility-chatgpt",ownerSubject:cfg.ownerSubject,workspaceId:cfg.workspaceId},{introspect,profile:"status"});
-  const gateway=await startMobilityConnectionGateway(policy);
+  const profile=await dashboardEnabled()?"dashboard":"status";
+  const policy=new MobilityResourcePolicy({resource:cfg.resource,issuer:cfg.issuer,clientId:"mobility-chatgpt",ownerSubject:cfg.ownerSubject,workspaceId:cfg.workspaceId},{introspect,profile});
+  const gateway=profile==="dashboard"?await startMobilityDashboardGateway(policy,()=>readDashboardSocket()):await startMobilityConnectionGateway(policy);
   let closing=false;
   const close=()=>{if(closing)return;closing=true;void gateway.close().catch(()=>{process.exitCode=1;});};
   process.once("SIGTERM",close);process.once("SIGINT",close);
-  console.log("MOBILITY_CONNECTION_STATUS_LISTENER_READY");
+  console.log(profile==="dashboard"?"MOBILITY_CONNECTION_DASHBOARD_LISTENER_READY":"MOBILITY_CONNECTION_STATUS_LISTENER_READY");
 }
 if(process.argv[1]&&import.meta.url===new URL("file://"+process.argv[1]).href){
   main().catch(()=>{console.error("MOBILITY_CONNECTION_STARTUP_FAILED");process.exitCode=1;});

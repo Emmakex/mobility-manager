@@ -83,7 +83,7 @@ test("real loopback proxy preserves login transaction cookie and exact callback 
      assert.equal(done.status,303);assert.equal(exchanges,1);
      const session=done.headers["set-cookie"]!.find(s=>s.startsWith("__Host-mobility-session="))!.split(";")[0];
      const page=await call("/app",session+"; KEYCLOAK_SESSION=fixture");
-     assert.equal(page.status,200);assert.match(page.body,/Área de trabajo/);
+     assert.equal(page.status,303);assert.equal(page.headers.location,"/app/dashboard");assert.equal(page.headers["referrer-policy"],"no-referrer");
      assert.equal((await call("/app/callback?"+callback,mixed)).status,503);
      assert.deepEqual(categories,["LOGIN_INVALID_COOKIE","LOGIN_PENDING_MISSING"]);
      assert.equal(exchanges,1);

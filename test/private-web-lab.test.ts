@@ -49,10 +49,14 @@ test("private HTTP surface denies anonymous and unauthorized access; owner/comme
    const a=await call("/app/login");assert.equal(a.status,303);
    const state=new URL(a.headers.location!).searchParams.get("state")!;
    const cookie=a.headers["set-cookie"]![0].split(";")[0];
-   const q=new URLSearchParams({code:"fixture-code",state,iss:WEB_ISSUER,session_state:"11111111-1111-4111-8111-111111111111"});
+   const q=new URLSearchParams({code:"fixture-code",state,iss:WEB_ISSUER,session_state:"opaque-session.state_ABC-0123"});
    assert.equal((await call("/app/callback?"+q+"&session_state=duplicate",cookie)).status,503);
    assert.equal((await call("/app/callback?"+q+"&unknown=fixture",cookie)).status,503);
-   const invalid=new URLSearchParams(q);invalid.set("session_state","invalid");
+   const invalid=new URLSearchParams(q);invalid.set("session_state","bad\nstate");
+   assert.equal((await call("/app/callback?"+invalid,cookie)).status,503);
+   invalid.set("session_state","x".repeat(1025));
+   assert.equal((await call("/app/callback?"+invalid,cookie)).status,503);
+   invalid.set("session_state","");
    assert.equal((await call("/app/callback?"+invalid,cookie)).status,503);
    const c=await call("/app/callback?"+q,cookie);assert.equal(c.status,303);
    assert.match(c.headers["set-cookie"]![1],/Secure; HttpOnly; SameSite=Strict/);

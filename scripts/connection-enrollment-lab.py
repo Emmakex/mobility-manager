@@ -236,7 +236,7 @@ def run(port):
             _,otp=current_otp(secret)
             stage="WEB_CODE_EXCHANGE"
             result=web_browser.submit(result,"kc-otp-login-form",dict(otp=otp))
-            expected(result[0],200);require("Área de trabajo" in result[2] and "owner" in result[2])
+            expected(result[0],200);require("Indicadores de actividad" in result[2] and "Propietario" in result[2] and "Google Sheets" in result[2])
             stage="WEB_PRIVATE_RECORDS"
             s,_,body=web_browser.request("/app/clients")
             expected(s,200);require("Google Sheets" in body and "No hay registros." in body)

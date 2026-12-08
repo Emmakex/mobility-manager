@@ -17,10 +17,11 @@ const command=z.discriminatedUnion("operation",[
 const context=z.object({workspaceId:z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/),actorId:z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/),requestId:z.string().uuid(),createdAt:z.string().datetime(),expiresAt:z.string().datetime()}).strict();
 const digest=(v:unknown)=>createHash("sha256").update(JSON.stringify(v),"utf8").digest("hex");
 const normalized=(v:string)=>v.normalize("NFKC").toLocaleLowerCase("es-ES");
-export function previewClientOperation(rawContext:unknown,rawSnapshot:unknown,rawCommand:unknown){
+function buildPlan(rawContext:unknown,rawSnapshot:unknown,rawCommand:unknown,observedAt:string,initial:boolean){
   const c=context.parse(rawContext),s=snapshot.parse(rawSnapshot),op=command.parse(rawCommand);
   const duration=Date.parse(c.expiresAt)-Date.parse(c.createdAt);
-  if(duration<60000||duration>900000||Date.parse(s.asOf)>Date.parse(c.createdAt)||Date.parse(c.createdAt)-Date.parse(s.asOf)>60000)throw new RangeError("INVALID_REVIEW_WINDOW");
+  const observed=Date.parse(z.string().datetime().parse(observedAt));
+  if(duration<60000||duration>900000||observed<Date.parse(c.createdAt)||observed>=Date.parse(c.expiresAt)||(initial&&observed!==Date.parse(c.createdAt))||Date.parse(s.asOf)>observed||observed-Date.parse(s.asOf)>60000)throw new RangeError("INVALID_REVIEW_WINDOW");
   const rows=s.rows.slice().sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
   if(new Set(rows.map(r=>r.id)).size!==rows.length)throw new RangeError("DUPLICATE_CLIENT_ID");
   const existing=rows.find(r=>r.id===op.clientId);
@@ -42,8 +43,11 @@ export function previewClientOperation(rawContext:unknown,rawSnapshot:unknown,ra
   const payload={version:1,table:"Clientes",operation:op.operation,clientId:op.clientId,context:c,baseDigest:digest(rows),changes};
   return {...payload,fingerprint:digest(payload),requiresReview:true as const,status:"preview-only" as const,executable:false as const};
 }
-export function compareClientOperation(rawContext:unknown,rawSnapshot:unknown,rawCommand:unknown,expected:string){
+export function previewClientOperation(rawContext:unknown,rawSnapshot:unknown,rawCommand:unknown){
+  return buildPlan(rawContext,rawSnapshot,rawCommand,context.parse(rawContext).createdAt,true);
+}
+export function compareClientOperation(rawContext:unknown,rawSnapshot:unknown,rawCommand:unknown,expected:string,checkedAt:string){
   if(!/^[a-f0-9]{64}$/.test(expected))throw new RangeError("INVALID_FINGERPRINT");
-  const current=previewClientOperation(rawContext,rawSnapshot,rawCommand);
+  const current=buildPlan(rawContext,rawSnapshot,rawCommand,checkedAt,false);
   return {matches:current.fingerprint===expected,fingerprint:current.fingerprint,executable:false as const};
 }

@@ -5,7 +5,9 @@ import {selectRoute,authorizationPath,validOAuthForm,authorizationMetadata} from
 import {startConnectionProxy} from "../src/runtime/connection-proxy.ts";
 import {parseProxyConfig} from "../src/runtime/private-proxy-runtime.ts";
 import {parseWebRuntimeConfig} from "../src/runtime/private-web-runtime.ts";
-import {WEB_CLIENT,WEB_CALLBACK,WEB_ORIGIN} from "../src/auth/web-access.ts";
+import {WEB_CLIENT,WEB_CALLBACK,WEB_ORIGIN,WEB_ISSUER,WebAccessPolicy} from "../src/auth/web-access.ts";
+import {WebSessions} from "../src/auth/web-sessions.ts";
+import {startPrivateWebLab} from "../src/runtime/private-web-lab.ts";
 const cb="https://chatgpt.com/connector_platform_oauth_redirect";
 const q={client_id:WEB_CLIENT,redirect_uri:WEB_CALLBACK,response_type:"code",scope:"openid",state:"a".repeat(43),code_challenge:"b".repeat(43),code_challenge_method:"S256"};
 const auth=(v:Record<string,string>={})=>authorizationPath+"?"+new URLSearchParams({...q,...v});
@@ -51,4 +53,40 @@ test("runtime config rejects unrelated secrets and requires the exact owner memb
  assert.equal(parseProxyConfig(JSON.stringify({profile:"status",callback:cb})).profile,"status");
  assert.equal(parseProxyConfig(JSON.stringify({profile:"status-web",callback:cb})).profile,"status-web");
  assert.throws(()=>parseProxyConfig(JSON.stringify({profile:"web-only",callback:cb})));
+});
+
+test("real loopback proxy preserves login transaction cookie and exact callback state",async()=>{
+ const subject="11111111-1111-4111-8111-111111111111";
+ const policy=new WebAccessPolicy({workspaceId:"mobility-owner",ownerSubject:subject,members:[{subject,role:"owner",enabled:true}]});
+ const now=Date.now(),categories:string[]=[];
+ let exchanges=0;
+ const sessions=new WebSessions(policy,{exchange:async()=>{exchanges++;return "fixture-access";},introspect:async()=>({active:true,iss:WEB_ISSUER,sub:subject,client_id:WEB_CLIENT,aud:WEB_CLIENT,scope:"openid",exp:Math.floor(now/1000)+120})},()=>now);
+ const unused=()=>{throw Error("UNEXPECTED_CRM_READ");};
+ const web=await startPrivateWebLab({policy,sessions,reader:{dashboard:unused,listClients:unused,listOpportunities:unused,listInventory:unused},port:18087,now:()=>now,onDiagnostic:c=>categories.push(c)});
+ try{
+   const proxy=await startConnectionProxy({callback:cb,web:true,loadCa:async()=>{throw Error("UNEXPECTED_ISSUER");}});
+   const call=(path:string,cookie?:string)=>new Promise<{status:number;headers:import("node:http").IncomingHttpHeaders;body:string}>((ok,fail)=>{
+     const req=request("http://127.0.0.1:"+proxy.port+path,{headers:{host:new URL(WEB_ORIGIN).host,...(cookie?{cookie}:{})}},res=>{
+       const chunks:Buffer[]=[];res.on("data",v=>chunks.push(Buffer.from(v)));res.on("error",fail);res.on("end",()=>ok({status:res.statusCode!,headers:res.headers,body:Buffer.concat(chunks).toString("utf8")}));
+     });req.on("error",fail);req.end();
+   });
+   try{
+     const login=await call("/app/login");assert.equal(login.status,303);
+     const state=new URL(login.headers.location!).searchParams.get("state")!;
+     const cookie=login.headers["set-cookie"]![0].split(";")[0];
+     const callback=new URLSearchParams({state,session_state:subject,iss:WEB_ISSUER,code:subject+"."+subject+"."+subject});
+     assert.equal((await call("/app/callback?"+callback)).status,503);
+     assert.deepEqual(categories,["LOGIN_INVALID_COOKIE"]);
+     assert.equal(exchanges,0);
+     const mixed="KEYCLOAK_SESSION=fixture; "+cookie;
+     const done=await call("/app/callback?"+callback,mixed);
+     assert.equal(done.status,303);assert.equal(exchanges,1);
+     const session=done.headers["set-cookie"]!.find(s=>s.startsWith("__Host-mobility-session="))!.split(";")[0];
+     const page=await call("/app",session+"; KEYCLOAK_SESSION=fixture");
+     assert.equal(page.status,200);assert.match(page.body,/Área de trabajo/);
+     assert.equal((await call("/app/callback?"+callback,mixed)).status,503);
+     assert.deepEqual(categories,["LOGIN_INVALID_COOKIE","LOGIN_PENDING_MISSING"]);
+     assert.equal(exchanges,1);
+   }finally{await proxy.close();}
+ }finally{await web.close();}
 });

@@ -66,7 +66,8 @@ test("private HTTP surface denies anonymous and unauthorized access; owner/comme
    assert.equal((await call("/app/clients")).status,401);assert.equal(reads,0);
    const anon=await call("/app");assert.match(anon.body,/Iniciar sesión/);assert.equal(anon.headers["referrer-policy"],"no-referrer");
    const staff=await login();
-   const view=await call("/app/clients",staff);assert.equal(view.status,200);assert.equal(view.headers["referrer-policy"],"same-origin");assert.match(view.body,/&lt;script&gt;Fixture&lt;\/script&gt;/);assert.doesNotMatch(view.body,/<script>/);assert.equal(reads,1);
+   const home=await call("/app",staff);assert.equal(home.status,303);assert.equal(home.headers.location,"/app/clients");
+   const view=await call("/app/clients",staff);assert.equal(view.status,200);assert.equal(view.headers["referrer-policy"],"same-origin");assert.match(view.body,/&lt;script&gt;Fixture&lt;\/script&gt;/);assert.doesNotMatch(view.body,/<script>/);assert.equal(reads,1);assert.match(view.body,/aria-current="page"/);assert.doesNotMatch(view.body,/href="\/app\/finance"/);assert.doesNotMatch(view.body,/href="\/app\/users"/);
    assert.equal((await call("/app/users",staff)).status,403);assert.equal((await call("/app/finance",staff)).status,403);
    assert.equal((await call("/app/logout",staff,"POST","https://other.invalid")).status,403);
    assert.equal((await call("/app/logout",staff,"POST","null")).status,403);
@@ -75,7 +76,8 @@ test("private HTTP surface denies anonymous and unauthorized access; owner/comme
    const out=await call("/app/logout",staff,"POST",WEB_ORIGIN);assert.equal(out.status,303);assert.equal(out.headers.location,"/app");assert.match(out.headers["set-cookie"]![0],/Max-Age=0/);assert.equal(out.headers["referrer-policy"],"no-referrer");
    assert.equal((await call("/app/clients",staff)).status,401);
    tokenSubject=owner;const admin=await login();
+   const ownerHome=await call("/app",admin);assert.equal(ownerHome.status,303);assert.equal(ownerHome.headers.location,"/app/dashboard");
    assert.equal((await call("/app/users",admin)).status,200);
-   assert.equal((await call("/app/dashboard",admin)).status,200);assert.equal((await call("/app/finance",admin)).status,200);
+   const dashboard=await call("/app/dashboard",admin);assert.equal(dashboard.status,200);assert.match(dashboard.body,/Indicadores de actividad/);assert.match(dashboard.body,/Áreas de negocio/);assert.match(dashboard.body,/Google Sheets/);assert.doesNotMatch(dashboard.body,/Solo lectura \(laboratorio\)/);assert.equal((await call("/app/finance",admin)).status,200);
  }finally{await app.close();}
 });

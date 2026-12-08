@@ -90,6 +90,13 @@ async function startPrivateProxy(config:Config,dispatch:Dispatch,port:0|18086){
         route.kind==="token"||route.kind==="revoke"?["accept","authorization","content-type"]:
           ["accept","accept-language","content-type","cookie","origin","referer","user-agent"];
       const headers=copy(req.headers,names);
+      // Browser app cookies must never reach the identity issuer or MCP.
+      if(typeof headers.cookie==="string"){
+        const parts=headers.cookie.split(";").map(v=>v.trim()).filter(Boolean);
+        const appCookie=(v:string)=>/^__Host-mobility-(login|session)=/.test(v);
+        const filtered=parts.filter(v=>web?appCookie(v):!appCookie(v));
+        if(filtered.length)headers.cookie=filtered.join("; ");else delete headers.cookie;
+      }
       headers.host=HOST;
       if(method==="POST")headers["content-length"]=String(body.length);
       const ca=mcp||web?undefined:trustedCa(await config.loadCa());

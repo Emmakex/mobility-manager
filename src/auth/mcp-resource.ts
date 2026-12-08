@@ -2,7 +2,7 @@
 // Protected-resource policy. Trusted introspection is injected; no token issuer here.
 export const READ_SCOPE="mobility:read";
 export const STATUS_TOOL="mobility_get_status";
-export type ResourceProfile="read"|"status"|"dashboard";
+export type ResourceProfile="read"|"status"|"dashboard"|"records";
 export const READ_TOOLS=Object.freeze([
   "mobility_get_dashboard","crm_list_clients","crm_list_opportunities","vehicle_list_inventory",
   "transport_calculate_margin","transport_calculate_quote","vehicle_evaluate_purchase"
@@ -27,7 +27,7 @@ export class MobilityResourcePolicy {
     if(resource.pathname!=="/mcp"||config.issuer===config.resource||config.issuer.endsWith("/realms/mobility-workload")||
       config.clientId!=="mobility-chatgpt"||!identifier.test(config.ownerSubject)||!identifier.test(config.workspaceId))throw Error("INVALID_RESOURCE_CONFIG");
     this.#config=Object.freeze({...config});
-    if(options.profile!==undefined&&options.profile!=="read"&&options.profile!=="status"&&options.profile!=="dashboard")throw Error("INVALID_RESOURCE_PROFILE");
+    if(options.profile!==undefined&&options.profile!=="read"&&options.profile!=="status"&&options.profile!=="dashboard"&&options.profile!=="records")throw Error("INVALID_RESOURCE_PROFILE");
     this.#options=Object.freeze({...options});
     this.metadataUrl=resource.origin+"/.well-known/oauth-protected-resource/mcp";
   }
@@ -52,7 +52,7 @@ export class MobilityResourcePolicy {
     if(!Array.isArray(audience)||audience.length!==1||audience[0]!==this.#config.resource)return this.#deny(401);
     // Initial profile grants only read/pure calculation. Do not silently accept additional scopes.
     if(claims.scope!==READ_SCOPE)return this.#deny(403);
-    if(tool!==undefined&&!(this.profile==="status"?tool===STATUS_TOOL:this.profile==="dashboard"?(tool===STATUS_TOOL||tool==="mobility_get_dashboard"):READ_TOOLS.some(name=>name===tool)))return this.#deny(403);
+    if(tool!==undefined&&!(this.profile==="status"?tool===STATUS_TOOL:this.profile==="dashboard"?(tool===STATUS_TOOL||tool==="mobility_get_dashboard"):(this.profile==="records"&&tool===STATUS_TOOL)||READ_TOOLS.some(name=>name===tool)))return this.#deny(403);
     return {ok:true,actorId:this.#config.ownerSubject,workspaceId:this.#config.workspaceId};
   }
 }

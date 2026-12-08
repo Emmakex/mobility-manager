@@ -114,9 +114,9 @@ def run(port):
     s,_=admin_request(user_path,"PUT",dict(enabled=True,email="owner@example.test",emailVerified=False),token);expected(s,204)
     try:
         password=secrets.token_urlsafe(48)
-        def start(browser):
+        def start(browser, requested_scope=SCOPE):
             verifier=secrets.token_urlsafe(48);state=secrets.token_hex(24)
-            params=dict(client_id=CLIENT,response_type="code",redirect_uri=STABLE_CALLBACK,scope=SCOPE,state=state,resource=c["resource"],code_challenge_method="S256",code_challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("="))
+            params=dict(client_id=CLIENT,response_type="code",redirect_uri=STABLE_CALLBACK,scope=requested_scope,state=state,resource=c["resource"],code_challenge_method="S256",code_challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("="))
             return browser.follow(browser.request(OIDC+"/auth?"+urlencode(params))),verifier,state
         def exchange(result,verifier,state):
             s,loc,_=result;require(s in (301,302,303,307,308) and loc.startswith(STABLE_CALLBACK+"?"))
@@ -126,7 +126,7 @@ def run(port):
             expected(s,200);result=json.loads(b);require(result.get("access_token") and result.get("refresh_token"))
             return result
         stage="LOGIN"
-        browser=Browser(port);result,v,state=start(browser);expected(result[0],200)
+        browser=Browser(port);result,v,state=start(browser, "openid offline_access mobility:read");expected(result[0],200)
         # Exercise an actual Keycloak static asset through the allowlist.
         assets=Forms(result[2]).assets
         require(assets)
@@ -165,6 +165,10 @@ def run(port):
         require(completed=={"kc-passwd-update-form","kc-totp-settings-form"} and secret is not None and counter is not None)
         stage="FIRST_CODE_EXCHANGE"
         tokens=exchange(result,v,state)
+        require(tokens.get("scope")==SCOPE and not tokens.get("id_token"))
+        refresh_claims=json.loads(base64.urlsafe_b64decode(tokens["refresh_token"].split(".")[1]+"==="))
+        require(refresh_claims.get("typ")=="Refresh")
+        print("MOBILITY_CHATGPT_SCOPE_NARROWED_OK",flush=True)
         stage="CREDENTIAL_METADATA"
         s,u=admin_request(user_path,token=token);expected(s,200);require(not u["requiredActions"])
         s,credentials=admin_request(user_path+"/credentials",token=token);expected(s,200)

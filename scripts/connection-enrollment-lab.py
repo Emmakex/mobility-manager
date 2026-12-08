@@ -5,6 +5,7 @@ import base64, hashlib, hmac, http.client, http.cookies, json, os, pathlib, secr
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlsplit, parse_qs, urljoin
 from connection_realm_config import load_production_package, PUBLIC_ORIGIN, CLIENT, REALM, SCOPE, STABLE_CALLBACK
+from web_client_config import web_client, WEB_CLIENT, WEB_CALLBACK
 
 if os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted":
     raise SystemExit("CI_ONLY")
@@ -67,6 +68,10 @@ class Browser:
             s,loc,_=result
             if s not in (301,302,303,307,308) or loc.startswith(STABLE_CALLBACK+"?"):return result
             require(urlsplit(urljoin(PUBLIC_ORIGIN,loc)).netloc==HOST)
+            if urlsplit(loc).path=="/app/callback":
+                q=parse_qs(urlsplit(loc).query,keep_blank_values=True)
+                allowed={"code","state","iss","session_state"}
+                print("MOBILITY_WEB_CALLBACK_CHECKS "+json.dumps(dict(code=len(q.get("code",[]))==1,state=len(q.get("state",[]))==1,issuer=q.get("iss")==[PUBLIC_ORIGIN+BASE],sessionState="session_state" in q,unknownFields=bool(set(q)-allowed),error="error" in q,loginCookie="__Host-mobility-login" in self.cookies)),flush=True)
             result=self.request(loc)
         raise ValueError("REDIRECT_LIMIT")
     def submit(self,result,form,values):
@@ -200,6 +205,55 @@ def run(port):
         s,result=rpc("tools/call",dict(name="mobility_get_status",arguments={}),3);expected(s,200)
         require(result["result"]["structuredContent"]==dict(service="kairoseth-mobility-manager",mode="connection-check",crmEnabled=False,writesEnabled=False))
         print("MOBILITY_ENROLLED_OWNER_STATUS_ONLY_OK",flush=True)
+        stage="WEB_CLIENT_PROVISION"
+        web_secret=sys.stdin.read(65)
+        representation=web_client(web_secret)
+        clients="/admin/realms/"+REALM+"/clients"
+        # Obtain a fresh admin token after the previous MFA flow.
+        admin=json.loads((ROOT/"config.json").read_text())
+        s,a=admin_request("/realms/master/protocol/openid-connect/token","POST",dict(grant_type="password",client_id="admin-cli",username=admin["adminUser"],password=admin["adminPassword"]))
+        expected(s,200);token=a["access_token"];del admin,a
+        lookup=clients+"?"+urlencode({"clientId":WEB_CLIENT})
+        s,existing=admin_request(lookup,token=token);expected(s,200);require(existing==[])
+        s,_=admin_request(clients,"POST",representation,token);expected(s,201)
+        s,arr=admin_request(lookup,token=token);expected(s,200);require(len(arr)==1 and arr[0]["clientId"]==WEB_CLIENT)
+        web_path=clients+"/"+arr[0]["id"]
+        try:
+            s,actual=admin_request(web_path,token=token);expected(s,200)
+            for k in ("clientId","enabled","publicClient","standardFlowEnabled","directAccessGrantsEnabled","implicitFlowEnabled","serviceAccountsEnabled","fullScopeAllowed","redirectUris","defaultClientScopes","optionalClientScopes"):
+                require(actual[k]==representation[k])
+            stage="WEB_ANONYMOUS"
+            web_browser=Browser(port)
+            expected(web_browser.request("/app/clients")[0],401)
+            expected(web_browser.request("/app")[0],200)
+            stage="WEB_FRESH_LOGIN"
+            result=web_browser.follow(web_browser.request("/app/login"))
+            expected(result[0],200);require("kc-form-login" in Forms(result[2]).forms)
+            result=web_browser.submit(result,"kc-form-login",dict(username=c["username"],password=password,credentialId=""))
+            expected(result[0],200);require("kc-otp-login-form" in Forms(result[2]).forms)
+            # Prior MCP login consumed an OTP; wait for a fresh code in disposable CI only.
+            time.sleep(30-time.time()%30+1)
+            _,otp=current_otp(secret)
+            stage="WEB_CODE_EXCHANGE"
+            result=web_browser.submit(result,"kc-otp-login-form",dict(otp=otp))
+            expected(result[0],200);require("Área de trabajo" in result[2] and "owner" in result[2])
+            stage="WEB_PRIVATE_RECORDS"
+            s,_,body=web_browser.request("/app/clients")
+            expected(s,200);require("Google Sheets" in body and "No hay registros." in body)
+            expected(web_browser.request("/app/users")[0],200)
+            stage="WEB_LOGOUT"
+            cookie_header="; ".join(k+"="+v for k,v in web_browser.cookies.items())
+            con=http.client.HTTPConnection("127.0.0.1",port,timeout=20)
+            try:
+                con.request("POST","/app/logout",b"",{"Host":HOST,"Origin":PUBLIC_ORIGIN,"Cookie":cookie_header})
+                response=con.getresponse();expected(response.status,303);response.read()
+            finally:con.close()
+            expected(web_browser.request("/app/clients")[0],401)
+            print("MOBILITY_REAL_WEB_MFA_LOGIN_AND_PRIVATE_VIEW_OK",flush=True)
+        finally:
+            # Remove only the client created for this disposable test.
+            s,_=admin_request(web_path,"DELETE",token=token);expected(s,204)
+            print("MOBILITY_DISPOSABLE_WEB_CLIENT_REMOVED",flush=True)
     finally:
         # Never leave the disposable fixture enabled, including when a check fails.
         s,_=admin_request(user_path,"PUT",dict(enabled=False),token);expected(s,204)

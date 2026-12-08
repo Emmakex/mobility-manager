@@ -5,6 +5,10 @@ import {join} from "node:path";
 import {request} from "node:http";
 import {randomBytes,createHash} from "node:crypto";
 import {spawn} from "node:child_process";
+import {WebAccessPolicy,WEB_CLIENT,WEB_ISSUER} from "../src/auth/web-access.ts";
+import {WebSessions} from "../src/auth/web-sessions.ts";
+import {createPrivateWebProvider} from "../src/auth/private-web-provider.ts";
+import {startPrivateWebLab} from "../src/runtime/private-web-lab.ts";
 import {MobilityResourcePolicy} from "../src/auth/mcp-resource.ts";
 import {createPrivateConnectionIntrospector} from "../src/auth/private-connection-introspection.ts";
 import {startMobilityConnectionGateway} from "../src/mcp/oauth-http-lab.ts";
@@ -33,7 +37,47 @@ try{
   const introspect=createPrivateConnectionIntrospector({clientId:resource,clientSecret:config.clientSecret,loadCa});
   const gateway=await startMobilityConnectionGateway(new MobilityResourcePolicy({resource,issuer,clientId,ownerSubject:config.subject,workspaceId:"ci-disposable"},{introspect,profile:"status"}));
   try{
-    const app=await startPrivateConnectionProxy({callback:config.callback,loadCa});
+    const webSecret=randomBytes(32).toString("hex");
+    const policy=new WebAccessPolicy({workspaceId:"mobility-owner",ownerSubject:config.subject,members:[{subject:config.subject,role:"owner",enabled:true}]});
+    const provider=createPrivateWebProvider({clientSecret:webSecret,loadCa});
+    // Hosted disposable CI only: report fixed stages and boolean claim checks, never raw values.
+    const diagnosticProvider={
+      async exchange(code:string,verifier:string){
+        console.log("MOBILITY_WEB_EXCHANGE_STARTED");
+        try{
+          const result=await provider.exchange(code,verifier);
+          console.log("MOBILITY_WEB_EXCHANGE_OK");return result;
+        }catch(e){
+          const category=e instanceof Error&&e.message==="WEB_PROVIDER_UNAVAILABLE"?"TRANSPORT_OR_HTTP":e instanceof Error&&e.message==="INVALID_WEB_EXCHANGE"?"INPUT":"RESPONSE_SCHEMA";
+          console.log("MOBILITY_WEB_EXCHANGE_FAILED_"+category);throw e;
+        }
+      },
+      async introspect(token:string){
+        console.log("MOBILITY_WEB_INTROSPECTION_STARTED");
+        try{
+          const v=await provider.introspect(token);
+          const c=v as Record<string,unknown>;
+          const scopes=typeof c.scope==="string"?c.scope.split(" "):[];
+          console.log("MOBILITY_WEB_CLAIM_CHECKS "+JSON.stringify({
+            active:c.active===true,issuer:c.iss===WEB_ISSUER,subject:c.sub===config.subject,
+            client:c.client_id===WEB_CLIENT,azp:c.azp===WEB_CLIENT,
+            audience:c.aud===WEB_CLIENT||(Array.isArray(c.aud)&&c.aud.length===1&&c.aud[0]===WEB_CLIENT),
+            expiry:typeof c.exp==="number"&&c.exp*1000>Date.now(),
+            notBefore:c.nbf===undefined||(typeof c.nbf==="number"&&c.nbf*1000<=Date.now()),
+            bearer:c.token_type===undefined||c.token_type==="Bearer",
+            openid:scopes.includes("openid"),emptyScope:c.scope==="",scopePresent:typeof c.scope==="string",
+            allowedScopes:scopes.every(s=>["openid","profile","email"].includes(s)),
+            policyAccepted:policy.authorize(v)!==null
+          }));return v;
+        }catch(e){console.log("MOBILITY_WEB_INTROSPECTION_FAILED");throw e;}
+      },
+      refresh:provider.refresh
+    };
+    const sessions=new WebSessions(policy,diagnosticProvider);
+    const empty=()=>({source:"google-sheets",asOf:new Date().toISOString(),total:0,nextOffset:null,rows:[]});
+    const web=await startPrivateWebLab({policy,sessions,reader:{dashboard:()=>{throw Error("NOT_USED");},listClients:empty,listOpportunities:empty,listInventory:empty},port:18087,onDiagnostic:category=>console.log("MOBILITY_WEB_CALLBACK_REJECTED_"+category)});
+    try{
+    const app=await startPrivateConnectionProxy({callback:config.callback,loadCa,web:true});
     require(app.port===18086);
     try{
       stage="AS_METADATA";
@@ -76,9 +120,11 @@ try{
       console.log("MOBILITY_REAL_DISABLED_OWNER_PROXY_SMOKE_OK");
       stage="DISPOSABLE_ENROLLMENT";
       await new Promise<void>((ok,fail)=>{
-        const child=spawn("python3",["scripts/connection-enrollment-lab.py",String(app.port)],{stdio:["ignore","inherit","inherit"]});
+        const child=spawn("python3",["scripts/connection-enrollment-lab.py",String(app.port)],{stdio:["pipe","inherit","inherit"]});
+        child.stdin.on("error",fail);child.stdin.end(webSecret);
         child.once("error",fail);child.once("exit",code=>code===0?ok():fail(Error("ENROLLMENT_FAILED")));
       });
     }finally{await app.close();}
+    }finally{await web.close();}
   }finally{await gateway.close();}
 }catch{console.error("MOBILITY_REAL_PROXY_CHECK_FAILED_STAGE="+stage);process.exitCode=1;}

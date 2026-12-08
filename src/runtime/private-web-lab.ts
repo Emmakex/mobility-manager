@@ -29,7 +29,7 @@ function table(headers:string[],rows:unknown[][]){
 function nav(policy:WebAccessPolicy,p:WebPrincipal,now:number){
  return '<nav aria-label="Módulos">'+policy.modules(p,now).map(m=>'<a href="/app/'+m+'">'+labels[m]+'</a>').join("")+'</nav><form method="post" action="/app/logout"><button>Cerrar sesión</button></form>';
 }
-type Options={policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087};
+type Options={policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;onDiagnostic?:(category:string)=>void};
 export async function startPrivateWebLab(o:Options){
  const now=o.now??Date.now;
  let active=0;
@@ -47,7 +47,11 @@ export async function startPrivateWebLab(o:Options){
        if(req.method==="GET"&&path.startsWith("/app/callback?")){
          const q=new URLSearchParams(path.slice("/app/callback?".length));
          const keys=[...q.keys()];
-         if(keys.length!==3||new Set(keys).size!==3||keys.some(k=>!["code","state","iss"].includes(k)))throw Error("LOGIN_INVALID");
+         // Keycloak authorization-code responses can also contain session_state.
+         // OIDC session_state is opaque, not necessarily a UUID. Bound it and never use it for authentication.
+         const sessionState=q.get("session_state");
+         if(keys.length<3||keys.length>4||new Set(keys).size!==keys.length||keys.some(k=>!["code","state","iss","session_state"].includes(k))||!["code","state","iss"].every(k=>q.has(k)))throw Error("LOGIN_INVALID_CALLBACK_FIELDS");
+         if(sessionState!==null&&(sessionState.length<1||sessionState.length>1024||!/^[\x21-\x7e]+$/.test(sessionState)))throw Error("LOGIN_INVALID_SESSION_STATE");
          const id=await o.sessions.complete(readCookie(req,LOGIN),q.get("state"),q.get("code"),q.get("iss"));
          o.sessions.logout(token);
          send(res,303,"",{location:"/app","set-cookie":[cookie(LOGIN,"",0,true),cookie(SESSION,id,900)]});return;
@@ -89,7 +93,12 @@ export async function startPrivateWebLab(o:Options){
        const current=await o.sessions.principal(token);
        if(!current||current.subject!==p.subject||!o.policy.permits(current,m,now())){send(res,403,page("Acceso caducado",""));return;}
        send(res,200,page(labels[m],"<p>Google Sheets · "+escape(asOf)+" · Solo lectura (laboratorio)</p>"+body,navigation));
-     }catch{send(res,503,page("Acceso o datos no disponibles","<p>Vuelve a iniciar sesión o inténtalo más tarde.</p>"));}
+     }catch(e){
+       if(o.onDiagnostic){
+         const allowed=["LOGIN_INVALID_CALLBACK_FIELDS","LOGIN_INVALID_SESSION_STATE","LOGIN_INVALID_COOKIE","LOGIN_INVALID_STATE","LOGIN_INVALID_CODE","LOGIN_INVALID_ISSUER","LOGIN_PENDING_MISSING","LOGIN_STATE_MISMATCH","LOGIN_DENIED","LOGIN_INVALID","WEB_PROVIDER_UNAVAILABLE","INVALID_WEB_EXCHANGE"];
+         o.onDiagnostic(e instanceof Error&&allowed.includes(e.message)?e.message:"OTHER");
+       }
+       send(res,503,page("Acceso o datos no disponibles","<p>Vuelve a iniciar sesión o inténtalo más tarde.</p>"));}
      finally{active--;}
    })();
  });

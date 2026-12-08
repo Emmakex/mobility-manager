@@ -44,7 +44,7 @@ export function selectRoute(method:string,url:string,callback:string,web=false):
   let u:URL;try{u=new URL(url,origin);}catch{return null;}
   if(u.origin!==origin||u.pathname!==url.split("?")[0]||u.pathname.includes("%")||u.pathname.includes("//"))return null;
   const p=u.pathname;
-  if(web&&((method==="GET"&&!u.search&&/^\\/app(?:\\/(login|dashboard|clients|opportunities|inventory|finance|users))?$/.test(p))||(method==="GET"&&p==="/app/callback"&&u.search)||(method==="POST"&&p==="/app/logout"&&!u.search)))return {target:"web",path:p+u.search};
+  if(web&&((method==="GET"&&!u.search&&/^\/app(?:\/(login|dashboard|clients|opportunities|inventory|finance|users))?$/.test(p))||(method==="GET"&&p==="/app/callback"&&u.search)||(method==="POST"&&p==="/app/logout"&&!u.search)))return {target:"web",path:p+u.search};
   if(!u.search&&((p==="/mcp"&&["GET","POST","DELETE"].includes(method))||(p===metadataPath&&method==="GET")))return {target:"mcp",path:p};
   if(method==="GET"&&p===asMetadataPath&&!u.search)return {target:"metadata",path:p};
   if(method==="GET"&&p===authorizationPath){

@@ -35,5 +35,5 @@ test("fixed deployment listener refuses fixture resource and business profile be
 test("deployment config is exact and excludes admin, Google, and RP credentials",()=>{
   const valid={resource:"https://mobility.kairoseth.com/mcp",issuer:"https://mobility.kairoseth.com/realms/mobility-connection",clientId:"https://mobility.kairoseth.com/mcp",clientSecret:"a".repeat(64),ownerSubject:"123e4567-e89b-42d3-a456-426614174000",workspaceId:"mobility-owner",profile:"status"};
   assert.deepEqual(parseConnectionConfig(JSON.stringify(valid)),valid);
-  for(const patch of [{profile:"read"},{rpSecret:"fixture"},{adminPassword:"fixture"},{workbookId:"fixture"},{issuer:"https://other.example.test/realms/mobility-connection"},{ownerSubject:"other"}])assert.throws(()=>parseConnectionConfig(JSON.stringify({...valid,...patch})));
+  for(const patch of [{profile:"read"},{profile:"dashboard"},{rpSecret:"fixture"},{adminPassword:"fixture"},{workbookId:"fixture"},{issuer:"https://other.example.test/realms/mobility-connection"},{ownerSubject:"other"}])assert.throws(()=>parseConnectionConfig(JSON.stringify({...valid,...patch})));
 });

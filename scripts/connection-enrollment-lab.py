@@ -68,6 +68,10 @@ class Browser:
             s,loc,_=result
             if s not in (301,302,303,307,308) or loc.startswith(STABLE_CALLBACK+"?"):return result
             require(urlsplit(urljoin(PUBLIC_ORIGIN,loc)).netloc==HOST)
+            if urlsplit(loc).path=="/app/callback":
+                q=parse_qs(urlsplit(loc).query,keep_blank_values=True)
+                allowed={"code","state","iss","session_state"}
+                print("MOBILITY_WEB_CALLBACK_CHECKS "+json.dumps(dict(code=len(q.get("code",[]))==1,state=len(q.get("state",[]))==1,issuer=q.get("iss")==[PUBLIC_ORIGIN+BASE],sessionState="session_state" in q,unknownFields=bool(set(q)-allowed),error="error" in q,loginCookie="__Host-mobility-login" in self.cookies)),flush=True)
             result=self.request(loc)
         raise ValueError("REDIRECT_LIMIT")
     def submit(self,result,form,values):

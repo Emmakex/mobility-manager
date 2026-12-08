@@ -29,7 +29,7 @@ function table(headers:string[],rows:unknown[][]){
 function nav(policy:WebAccessPolicy,p:WebPrincipal,now:number){
  return '<nav aria-label="Módulos">'+policy.modules(p,now).map(m=>'<a href="/app/'+m+'">'+labels[m]+'</a>').join("")+'</nav><form method="post" action="/app/logout"><button>Cerrar sesión</button></form>';
 }
-type Options={policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number};
+type Options={policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087};
 export async function startPrivateWebLab(o:Options){
  const now=o.now??Date.now;
  let active=0;
@@ -94,7 +94,7 @@ export async function startPrivateWebLab(o:Options){
    })();
  });
  server.headersTimeout=5000;
- await new Promise<void>((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",()=>{server.off("error",fail);ok();});});
+ await new Promise<void>((ok,fail)=>{server.once("error",fail);server.listen(o.port??0,"127.0.0.1",()=>{server.off("error",fail);ok();});});
  const a=server.address();if(!a||typeof a==="string")throw Error("LAB_BIND_FAILED");
  return {url:"http://127.0.0.1:"+a.port,close:()=>new Promise<void>((ok,fail)=>{server.close(e=>e?fail(e):ok());server.closeAllConnections();})};
 }

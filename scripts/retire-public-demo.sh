@@ -31,6 +31,7 @@ BASELINE="$ROOT/deploy/edge/mobility-private-web.caddy"
 CANDIDATE="$ROOT/deploy/edge/mobility-private-only.caddy"
 WORK="$(mktemp -d /var/tmp/mobility-private-edge.XXXXXXXX)"
 CHANGED=0
+RELOAD_ATTEMPTED=0
 fail(){ echo "$1" >&2; exit 1; }
 units=(mobility-private-web.service mobility-connection-proxy.service mobility-connection-gateway.service mobility-crm-dashboard.socket mobility-crm-dashboard.service mobility-caddy-bridge.socket)
 snapshot(){
@@ -74,7 +75,8 @@ rollback(){
  if [[ "$rc" != 0 && "$CHANGED" == 1 ]]; then
   echo MOBILITY_PRIVATE_EDGE_ROLLBACK
   # Restore only this site, never overwrite unrelated project configurations.
-  if cmp -s "$SITE" "$CANDIDATE" && replace "$WORK/site.before" && validate && reload &&
+  if { cmp -s "$SITE" "$WORK/site.before" || { cmp -s "$SITE" "$CANDIDATE" && replace "$WORK/site.before"; }; } && validate &&
+   { [[ "$RELOAD_ATTEMPTED" == 0 ]] || reload; } &&
    [[ "$(code "$URL/")" == 200 ]] && boundary; then
    echo MOBILITY_PRIVATE_EDGE_ROLLBACK_OK
   else
@@ -106,6 +108,7 @@ replace "$CANDIDATE"
 digest > "$WORK/other.after"
 cmp -s "$WORK/other.before" "$WORK/other.after" || fail OTHER_EDGE_CHANGED
 validate || fail CANDIDATE_CADDY_INVALID
+RELOAD_ATTEMPTED=1
 reload || fail CADDY_RELOAD_FAILED
 [[ "$(curl -q --noproxy '*' -sS --max-time 25 -o /dev/null -w '%{http_code} %{redirect_url}' "$URL/")" == "302 $URL/app" ]] || fail ROOT_REDIRECT_FAILED
 [[ "$(curl -q --noproxy '*' -sS --max-time 25 -I -o /dev/null -w '%{http_code} %{redirect_url}' "$URL/")" == "302 $URL/app" ]] || fail HEAD_REDIRECT_FAILED

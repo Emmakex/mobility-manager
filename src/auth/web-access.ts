@@ -31,8 +31,8 @@ export class WebAccessPolicy{
  // Only a trusted provider adapter may produce this introspection response.
  // Unverified browser JWTs or caller-submitted role claims must never reach this method.
  authorize(claims:unknown,now=Date.now()):WebPrincipal|null{
-   const c=z.object({active:z.literal(true),iss:z.literal(WEB_ISSUER),sub:subject,client_id:z.literal(WEB_CLIENT),aud:z.union([z.literal(WEB_CLIENT),z.tuple([z.literal(WEB_CLIENT)])]),exp:z.number().int().positive(),scope:z.string().max(512)}).passthrough().safeParse(claims);
-   if(!c.success||!Number.isFinite(now)||c.data.exp*1000<=now)return null;
+   const c=z.object({active:z.literal(true),iss:z.literal(WEB_ISSUER),sub:subject,client_id:z.literal(WEB_CLIENT),aud:z.union([z.literal(WEB_CLIENT),z.tuple([z.literal(WEB_CLIENT)])]),exp:z.number().int().positive().max(253402300799),nbf:z.number().int().optional(),token_type:z.literal("Bearer").optional(),scope:z.string().max(512)}).passthrough().safeParse(claims);
+   if(!c.success||!Number.isFinite(now)||c.data.exp*1000<=now||(c.data.nbf!==undefined&&c.data.nbf*1000>now))return null;
    const scopes=c.data.scope.split(" ");
    if(!scopes.includes("openid")||scopes.some(s=>!["openid","profile","email"].includes(s)))return null;
    const m=this.#members.get(c.data.sub);

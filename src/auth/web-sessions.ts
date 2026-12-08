@@ -12,7 +12,7 @@ type Provider={exchange:(code:string,verifier:string)=>Promise<string|TokenSet>;
 type Session={token:string;refreshToken?:string;subject:string;expires:number;accessExpires:number;renewing?:Promise<void>};
 const validToken=(v:unknown):v is string=>typeof v==="string"&&v.length>0&&v.length<=16384&&/^[A-Za-z0-9._~+\/-]+=*$/.test(v);
 function tokens(raw:string|TokenSet){
- const v=typeof raw==="string"?{accessToken:raw}:raw;
+ const v:TokenSet=typeof raw==="string"?{accessToken:raw}:raw;
  if(!v||!validToken(v.accessToken)||(v.refreshToken!==undefined&&!validToken(v.refreshToken)))throw Error("LOGIN_INVALID");
  return v;
 }
@@ -57,7 +57,7 @@ export class WebSessions{
          const renew=this.#provider.refresh;
          const refreshToken=s.refreshToken;
          s.renewing=(async()=>{
-           const set=tokens(await renew(refreshToken));
+           const set=tokens(await renew.call(this.#provider,refreshToken));
            const p=this.#policy.authorize(await this.#provider.introspect(set.accessToken),this.#now());
            if(!p||p.subject!==s.subject||s.expires<=this.#now()||this.#sessions.get(k)!==s)throw Error("SESSION_EXPIRED");
            s.token=set.accessToken;s.refreshToken=set.refreshToken;s.accessExpires=p.expiresAt;

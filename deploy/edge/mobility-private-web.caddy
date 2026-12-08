@@ -1,0 +1,58 @@
+# Combined candidate only. Replace the existing demo site only after separate approval.
+# The private proxy remains authoritative for HTTP method, query, body and token policy.
+# Static headers must not overwrite Keycloak's browser CSP.
+mobility.kairoseth.com {
+    route {
+        @connection path /app /app/login /app/callback /app/logout /app/dashboard /app/clients /app/opportunities /app/inventory /app/finance /app/users /mcp /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server/realms/mobility-connection /realms/mobility-connection/.well-known/openid-configuration /realms/mobility-connection/protocol/openid-connect/auth /realms/mobility-connection/protocol/openid-connect/token /realms/mobility-connection/protocol/openid-connect/revoke /realms/mobility-connection/protocol/openid-connect/certs /realms/mobility-connection/login-actions/authenticate /realms/mobility-connection/login-actions/required-action
+        handle @connection {
+            reverse_proxy unix//etc/caddy/sites/.mobility-gateway.sock {
+                header_up Host mobility.kairoseth.com
+                transport http {
+                    dial_timeout 3s
+                    response_header_timeout 30s
+                }
+            }
+        }
+        @loginAssets path_regexp mobility_login_assets ^/resources/[A-Za-z0-9_-]+/(login|common)/[A-Za-z0-9_./-]+$
+        handle @loginAssets {
+            reverse_proxy unix//etc/caddy/sites/.mobility-gateway.sock {
+                header_up Host mobility.kairoseth.com
+                transport http {
+                    dial_timeout 3s
+                    response_header_timeout 30s
+                }
+            }
+        }
+        handle {
+            root * /etc/caddy/sites/.mobility-demo
+            header {
+                Content-Security-Policy "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+                X-Content-Type-Options nosniff
+                Cache-Control no-store
+                Referrer-Policy no-referrer
+                X-Robots-Tag "noindex, nofollow"
+            }
+            @notRead not method GET HEAD
+            handle @notRead {
+                respond "Method not allowed" 405
+            }
+            @home path /
+            handle @home {
+                rewrite * /index.html
+                file_server
+            }
+            @pages path /clientes /oportunidades /transportes /flota /inventario /finanzas /agenda /revisiones
+            handle @pages {
+                rewrite * {path}.html
+                file_server
+            }
+            @css path /dashboard.css /transport-calculator.js /transport-quote.js /transport-operation.js /transport-finance.js
+            handle @css {
+                file_server
+            }
+            handle {
+                respond "Not found" 404
+            }
+        }
+    }
+}

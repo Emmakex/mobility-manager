@@ -81,6 +81,7 @@ restore_gateway(){
   systemctl restart "$GATEWAY" &&
     wait_ready "$GATEWAY" MOBILITY_CONNECTION_STATUS_LISTENER_READY &&
     systemctl start "$PROXY" &&
+    wait_ready "$PROXY" MOBILITY_PRIVATE_PROXY_LISTENER_READY &&
     python3 "$ROOT/scripts/check-private-gateway.py" &&
     python3 "$ROOT/scripts/check-private-proxy.py"
 }
@@ -145,6 +146,7 @@ systemctl daemon-reload
 systemctl restart "$GATEWAY"
 wait_ready "$GATEWAY" MOBILITY_CONNECTION_DASHBOARD_LISTENER_READY || fail GATEWAY_DASHBOARD_NOT_READY
 systemctl start "$PROXY"
+wait_ready "$PROXY" MOBILITY_PRIVATE_PROXY_LISTENER_READY || fail PROXY_NOT_READY
 python3 "$ROOT/scripts/check-private-gateway.py"
 python3 "$ROOT/scripts/check-private-proxy.py"
 URL=https://mobility.kairoseth.com

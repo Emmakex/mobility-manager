@@ -70,9 +70,10 @@ with open("/etc/mobility-connection/proxy-callback.json") as f: v=json.load(f)
 assert v=={"profile":"status","callback":"https://chatgpt.com/connector_platform_oauth_redirect"}
 PY
 docker exec kairoseth-edge-caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1
-# Conservative gate: no active Caddy HTTP access logging on this deployment.
-# Never print the adapted configuration, which may contain unrelated secrets.
-docker exec kairoseth-edge-caddy caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile 2>/dev/null | python3 -c 'import json,sys; v=json.load(sys.stdin); assert all(not s.get("logs") for s in v.get("apps",{}).get("http",{}).get("servers",{}).values()), "HTTP_ACCESS_LOG_REVIEW_REQUIRED"'
+# Adapt the candidate with the actual installed Caddy binary, without loading it.
+docker exec -i kairoseth-edge-caddy caddy adapt --config - --adapter caddyfile < "$ROOT/deploy/edge/mobility-private-web.caddy" 2>/dev/null | python3 "$ROOT/scripts/check-mobility-edge-logging.py" candidate >/dev/null
+docker exec kairoseth-edge-caddy caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile 2>/dev/null | python3 "$ROOT/scripts/check-mobility-edge-logging.py" baseline >/dev/null
+echo MOBILITY_SCOPED_LOGGING_PREFLIGHT_OK
 echo MOBILITY_WEB_INSTALL_BASELINE_OK
 PREFLIGHT
 python3 "$ROOT/scripts/provision-private-web-client.py" apply "$WORK"
@@ -167,6 +168,7 @@ trap 'exit 143' TERM
 # Private evidence copies; never print config or credentials.
 cp -p "$SITE" "$WORK/caddy.before"
 cp -p "$BASE/proxy-callback.json" "$WORK/proxy.before"
+docker exec "$EDGE" caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile 2>/dev/null | python3 "$ROOT/scripts/check-mobility-edge-logging.py" baseline > "$WORK/edge-other.before"
 static_hashes > "$WORK/static.before"
 useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin mobility-web
 install -d -o root -g mobility-web -m 0710 /etc/mobility-web
@@ -232,6 +234,9 @@ boundary
 # Apply only the reviewed Mobility site replacement; no other edge config.
 install -o root -g root -m 0644 "$ROOT/deploy/edge/mobility-private-web.caddy" "$WORK/caddy.new"
 restore_file "$WORK/caddy.new" "$SITE"
+docker exec "$EDGE" caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile 2>/dev/null | python3 "$ROOT/scripts/check-mobility-edge-logging.py" candidate > "$WORK/edge-other.after"
+cmp -s "$WORK/edge-other.before" "$WORK/edge-other.after" || fail OTHER_CADDY_CONFIG_CHANGED
+echo MOBILITY_SCOPED_LOGGING_CONFIG_OK
 reload_edge
 static_hashes > "$WORK/static.after"
 cmp -s "$WORK/static.before" "$WORK/static.after" || fail STATIC_SITE_CHANGED

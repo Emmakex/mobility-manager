@@ -5,6 +5,8 @@ mobility.kairoseth.com {
     route {
         @connection path /app /app/login /app/callback /app/logout /app/dashboard /app/clients /app/opportunities /app/inventory /app/finance /app/users /mcp /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server/realms/mobility-connection /realms/mobility-connection/.well-known/openid-configuration /realms/mobility-connection/protocol/openid-connect/auth /realms/mobility-connection/protocol/openid-connect/token /realms/mobility-connection/protocol/openid-connect/revoke /realms/mobility-connection/protocol/openid-connect/certs /realms/mobility-connection/login-actions/authenticate /realms/mobility-connection/login-actions/required-action
         handle @connection {
+            # Never log OAuth codes, session cookies or MCP requests at the access logger.
+            log_skip
             reverse_proxy unix//etc/caddy/sites/.mobility-gateway.sock {
                 header_up Host mobility.kairoseth.com
                 transport http {

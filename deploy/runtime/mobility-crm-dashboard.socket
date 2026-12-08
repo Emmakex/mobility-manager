@@ -1,0 +1,12 @@
+# Candidate; separate authorization and deployment required.
+[Unit]
+Description=Mobility aggregate CRM dashboard private socket
+[Socket]
+ListenStream=/run/mobility-crm-dashboard.sock
+SocketUser=root
+SocketGroup=mobility-connection
+SocketMode=0660
+RemoveOnStop=yes
+Service=mobility-crm-dashboard.service
+[Install]
+WantedBy=sockets.target

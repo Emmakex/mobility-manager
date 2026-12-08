@@ -6,7 +6,7 @@ import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {execFileSync} from "node:child_process";
-import {startConnectionProxy,trustedCa,privateIssuerTls} from "../src/runtime/connection-proxy.ts";
+import {startConnectionProxy,trustedCa,privateIssuerTls,webReferrerPolicy} from "../src/runtime/connection-proxy.ts";
 import {origin,resource,clientId,scope,authorizationPath,tokenPath,asMetadataPath} from "../src/runtime/connection-routing.ts";
 const cb="https://chatgpt.com/connector_platform_oauth_redirect";
 const host="mobility.kairoseth.com";
@@ -86,4 +86,11 @@ test("real TLS authenticates private IP while preserving public HTTP Host, rejec
       assert.equal(received,1);
     }finally{const closed=new Promise<void>((ok,fail)=>server.close(e=>e?fail(e):ok()));server.closeAllConnections();await closed;}
   }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("web referrer policy is scoped to authenticated documents; callbacks and redirects retain no-referrer",()=>{
+ for(const p of ["/app","/app/dashboard","/app/clients","/app/opportunities","/app/inventory","/app/finance","/app/users"]){assert.equal(webReferrerPolicy(p,"GET",200,"same-origin"),"same-origin");assert.equal(webReferrerPolicy(p,"GET",403,"same-origin"),"same-origin");assert.equal(webReferrerPolicy(p,"GET",200,"no-referrer"),"no-referrer");}
+ for(const p of ["/app/login","/app/callback?code=fixture","/app/logout","/app/dashboard?x=1","/mcp"])assert.equal(webReferrerPolicy(p,"GET",200,"same-origin"),"no-referrer");
+ for(const status of [303,401,503])assert.equal(webReferrerPolicy("/app","GET",status,"same-origin"),"no-referrer");
+ assert.equal(webReferrerPolicy("/app","POST",200,"same-origin"),"no-referrer");assert.equal(webReferrerPolicy("/app","GET",200,"unsafe-url"),"no-referrer");
 });

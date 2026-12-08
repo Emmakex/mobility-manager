@@ -34,7 +34,7 @@ export function recordRoute(type:RecordKind,args:unknown){
   if("kind" in a&&a.kind)q.set("kind",a.kind);
   return "/"+type+"?"+q.toString();
 }
-export function parseRecordRoute(path:string){
+export function parseRecordRoute(path:string):{type:RecordKind;args:{offset:number;limit:number;line?:z.infer<typeof line>;kind?:z.infer<typeof kind>}}{
   const match=/^\/(clients|opportunities|inventory)\?(.{1,160})$/.exec(path);
   if(!match)throw new CrmReadError("RECORD_ROUTE_INVALID");
   const type=match[1] as RecordKind,q=new URLSearchParams(match[2]);
@@ -47,6 +47,6 @@ export function parseRecordRoute(path:string){
 }
 export async function readRecordRoute(reader:CrmReader,path:string){
   const {type,args}=parseRecordRoute(path);
-  const result=type==="clients"?await reader.listClients(args,"line" in args?args.line:undefined):type==="opportunities"?await reader.listOpportunities(args,"line" in args?args.line:undefined):await reader.listInventory(args,"kind" in args?args.kind:undefined);
+  const result=type==="clients"?await reader.listClients(args,args.line):type==="opportunities"?await reader.listOpportunities(args,"line" in args?args.line:undefined):await reader.listInventory(args,args.kind);
   return parseRecordPage(type,result,args);
 }

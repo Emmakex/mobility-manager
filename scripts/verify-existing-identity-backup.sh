@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 set +x
 umask 077
-[[ "$(id -u)" != 0 && ( "$#" == 1 || ( "$#" == 2 && "$2" == dual ) ) && "$(node --version)" == v22.16.0 ]] || { echo OPERATOR_NODE22_REQUIRED; exit 1; }
+[[ "$(id -u)" != 0 && ( "$#" == 1 || ( "$#" == 2 && ( "$2" == dual || "$2" == enrolled ) ) ) && "$(node --version)" == v22.16.0 ]] || { echo OPERATOR_NODE22_REQUIRED; exit 1; }
 DUAL="${2:-}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail(){ echo "$1" >&2; exit 1; }
@@ -37,7 +37,8 @@ python3 - "$WORK" "$DUAL" <<'PY'
 import pathlib,sys,tarfile,shutil
 w=pathlib.Path(sys.argv[1])
 expected={"config.json","realm.json","postgres.env","keycloak.env","tls.crt","tls.key","public-identity.json","identity.dump","runtime.env"}
-if sys.argv[2]=="dual": expected.update({"connection-private.json","connection-realm.json","connection-public-identity.json"})
+if sys.argv[2] in ("dual","enrolled"): expected.update({"connection-private.json","connection-realm.json","connection-public-identity.json"})
+if sys.argv[2]=="enrolled": expected.add("connection-owner-enrollment.json")
 with tarfile.open(w/"decrypted.tar","r:") as t:
     m=t.getmembers()
     assert len(m)==len(expected) and {x.name for x in m}==expected
@@ -48,9 +49,9 @@ print("MOBILITY_EXISTING_BACKUP_DECRYPTED_OK")
 PY
 # Current pinned public identity must match the archive; no archived configuration is applied.
 cmp -s "$IDENTITY/public-identity.json" "$WORK/restore/public-identity.json" || fail ARCHIVED_REALM_IDENTITY_DIFFERS
-if [[ "$DUAL" == dual ]]; then
+if [[ "$DUAL" == dual || "$DUAL" == enrolled ]]; then
   cmp -s "$HOME/.mobility-connection-staging/public-identity.json" "$WORK/restore/connection-public-identity.json" || fail ARCHIVED_CONNECTION_IDENTITY_DIFFERS
-  bash "$ROOT/scripts/restore-issuer-lab.sh" "$WORK/restore" dual
+  bash "$ROOT/scripts/restore-issuer-lab.sh" "$WORK/restore" "$DUAL"
   echo MOBILITY_EXISTING_DUAL_REALM_BACKUP_VERIFIED
 else
   bash "$ROOT/scripts/restore-issuer-lab.sh" "$WORK/restore"

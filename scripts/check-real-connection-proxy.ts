@@ -5,6 +5,10 @@ import {join} from "node:path";
 import {request} from "node:http";
 import {randomBytes,createHash} from "node:crypto";
 import {spawn} from "node:child_process";
+import {WebAccessPolicy} from "../src/auth/web-access.ts";
+import {WebSessions} from "../src/auth/web-sessions.ts";
+import {createPrivateWebProvider} from "../src/auth/private-web-provider.ts";
+import {startPrivateWebLab} from "../src/runtime/private-web-lab.ts";
 import {MobilityResourcePolicy} from "../src/auth/mcp-resource.ts";
 import {createPrivateConnectionIntrospector} from "../src/auth/private-connection-introspection.ts";
 import {startMobilityConnectionGateway} from "../src/mcp/oauth-http-lab.ts";
@@ -33,7 +37,14 @@ try{
   const introspect=createPrivateConnectionIntrospector({clientId:resource,clientSecret:config.clientSecret,loadCa});
   const gateway=await startMobilityConnectionGateway(new MobilityResourcePolicy({resource,issuer,clientId,ownerSubject:config.subject,workspaceId:"ci-disposable"},{introspect,profile:"status"}));
   try{
-    const app=await startPrivateConnectionProxy({callback:config.callback,loadCa});
+    const webSecret=randomBytes(32).toString("hex");
+    const policy=new WebAccessPolicy({workspaceId:"mobility-owner",ownerSubject:config.subject,members:[{subject:config.subject,role:"owner",enabled:true}]});
+    const provider=createPrivateWebProvider({clientSecret:webSecret,loadCa});
+    const sessions=new WebSessions(policy,provider);
+    const empty=()=>({source:"google-sheets",asOf:new Date().toISOString(),total:0,nextOffset:null,rows:[]});
+    const web=await startPrivateWebLab({policy,sessions,reader:{dashboard:()=>{throw Error("NOT_USED");},listClients:empty,listOpportunities:empty,listInventory:empty},port:18087});
+    try{
+    const app=await startPrivateConnectionProxy({callback:config.callback,loadCa,web:true});
     require(app.port===18086);
     try{
       stage="AS_METADATA";
@@ -76,9 +87,11 @@ try{
       console.log("MOBILITY_REAL_DISABLED_OWNER_PROXY_SMOKE_OK");
       stage="DISPOSABLE_ENROLLMENT";
       await new Promise<void>((ok,fail)=>{
-        const child=spawn("python3",["scripts/connection-enrollment-lab.py",String(app.port)],{stdio:["ignore","inherit","inherit"]});
+        const child=spawn("python3",["scripts/connection-enrollment-lab.py",String(app.port)],{stdio:["pipe","inherit","inherit"]});
+        child.stdin.on("error",fail);child.stdin.end(webSecret);
         child.once("error",fail);child.once("exit",code=>code===0?ok():fail(Error("ENROLLMENT_FAILED")));
       });
     }finally{await app.close();}
+    }finally{await web.close();}
   }finally{await gateway.close();}
 }catch{console.error("MOBILITY_REAL_PROXY_CHECK_FAILED_STAGE="+stage);process.exitCode=1;}

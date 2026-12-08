@@ -6,6 +6,7 @@ import {request} from "node:http";
 import {randomBytes,createHash} from "node:crypto";
 import {spawn} from "node:child_process";
 import {WebAccessPolicy,WEB_CLIENT,WEB_ISSUER} from "../src/auth/web-access.ts";
+import {DASHBOARD_LABELS} from "../src/crm/schema.ts";
 import {WebSessions} from "../src/auth/web-sessions.ts";
 import {createPrivateWebProvider} from "../src/auth/private-web-provider.ts";
 import {startPrivateWebLab} from "../src/runtime/private-web-lab.ts";
@@ -75,7 +76,7 @@ try{
     };
     const sessions=new WebSessions(policy,diagnosticProvider);
     const empty=()=>({source:"google-sheets",asOf:new Date().toISOString(),total:0,nextOffset:null,rows:[]});
-    const web=await startPrivateWebLab({policy,sessions,reader:{dashboard:()=>{throw Error("NOT_USED");},listClients:empty,listOpportunities:empty,listInventory:empty},port:18087,onDiagnostic:category=>console.log("MOBILITY_WEB_CALLBACK_REJECTED_"+category)});
+    const web=await startPrivateWebLab({policy,sessions,reader:{dashboard:()=>({source:"google-sheets",asOf:new Date().toISOString(),actualResultsAvailable:true,currency:"EUR",taxBasis:"net-of-VAT",metrics:DASHBOARD_LABELS.map(label=>({label,transport:0,automotive:0,total:0})),financial:["Transportes","Automoción","Común","TOTAL"].map(line=>({line,revenueCents:0,directCostCents:0,directMarginCents:0,overheadCents:0,operatingEstimateCents:0})),inventoryCount:0,capacityPerTab:300,warnings:["Only formula sentinel presence checked","Snapshot spans multiple requests; concurrent edits may affect consistency","Operating result excludes tax, depreciation and owner remuneration"]}),listClients:empty,listOpportunities:empty,listInventory:empty},port:18087,onDiagnostic:category=>console.log("MOBILITY_WEB_CALLBACK_REJECTED_"+category)});
     try{
     const app=await startPrivateConnectionProxy({callback:config.callback,loadCa,web:true});
     require(app.port===18086);

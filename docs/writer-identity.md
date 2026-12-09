@@ -18,3 +18,7 @@ Important: the Sheets OAuth write scope is not restricted to a tab or cell; a Go
 4. After explicit owner approval, bounded pilot for exactly one reviewed client create; revoke temporary access after reconciliation, never retry ambiguous mutations. No public registration, MCP write tool or automatic deployment.
 
 This PR implements only the isolated token exchange candidate and synthetic tests; no Google resources, access changes, tokens, production routes or real records are created.
+
+## Separate signed assertion candidate
+
+The new privateWriterIssuerSubject is fixed to the existing private workload realm and loopback TLS endpoint, but uses a distinct confidential client mobility-writer-workload, exact audience mobility-google-wif-writer, and a separately pinned service-account subject. Reader config is rejected before network; writer assertions require RSA signature verification, exact issuer, client, subject, single audience and short lifetime. Synthetic signed-token tests cover wrong signature, claims and reciprocal reader/writer rejection even with the same realm signing key. The choice of the same realm avoids another identity server, but issuer administrators and realm signing keys remain a shared trust boundary. No writer client, secret, mapper, subject, WIF provider or OS account has been provisioned; real provider-side cross-denial and credential custody remain unverified. No production integration.

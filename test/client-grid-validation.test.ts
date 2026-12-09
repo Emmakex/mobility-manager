@@ -24,7 +24,18 @@ test("fixed read-only grid URL includes exact range and field mask",()=>{
  assert.equal(u.pathname,"/v4/spreadsheets/"+ID);
  assert.equal(u.searchParams.get("ranges"),"'Clientes'!A1:K1000");
  assert.equal(u.searchParams.get("includeGridData"),"true");
- assert.match(u.searchParams.get("fields")??"",/userEnteredValue,effectiveValue,dataValidation/);
+ const mask=u.searchParams.get("fields")??"";
+ assert.equal(mask,[
+  "spreadsheetId",
+  "properties(locale,timeZone)",
+  "sheets(properties(title,sheetType,gridProperties(rowCount,columnCount)),",
+ ].slice(0,2).join(",")+",sheets("+
+  "properties(title,sheetType,gridProperties(rowCount,columnCount)),"+
+  "data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue,"+
+  "dataValidation(condition(type,values(userEnteredValue)),strict)"+"))))");
+ let depth=0;
+ for(const ch of mask){if(ch==="(")depth++;if(ch===")")depth--;assert.ok(depth>=0);}
+ assert.equal(depth,0);
  assert.throws(()=>clientGridReadUrl("../other"),/CLIENT_WORKBOOK_ID/);
 });
 test("valid grid preserves literal record and pads omitted trailing blank rows",()=>{

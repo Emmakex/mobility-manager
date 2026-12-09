@@ -4,6 +4,8 @@ import {z} from "zod";
 const STS="https://sts.googleapis.com/v1/token";
 const IAM="https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/";
 const SCOPE="https://www.googleapis.com/auth/spreadsheets";
+const PROBE_SCOPE="https://www.googleapis.com/auth/userinfo.email";
+const PROBE_ACCOUNT="mobility-crm-writer@kairoseth-mobility-manager.iam.gserviceaccount.com";
 const ACCESS="urn:ietf:params:oauth:token-type:access_token";
 const TOKEN=/^[A-Za-z0-9._~+\/-]{20,8192}={0,2}$/;
 const audiencePattern=/^\/\/iam\.googleapis\.com\/projects\/[0-9]{6,20}\/locations\/global\/workloadIdentityPools\/mobility-writer\/providers\/private-oidc$/;
@@ -20,7 +22,7 @@ async function json(response:Response,stage:string):Promise<unknown>{
 }
 // The trusted runtime must supply a separately verified writer assertion.
 // Google must enforce exact writer subject/client/issuer and separate pool.
-export function isolatedWriterToken(o:Options):()=>Promise<string>{
+function writerExchange(o:Options,scope:typeof SCOPE|typeof PROBE_SCOPE,lifetime:300|600):()=>Promise<{token:string;expiresInSeconds:number}>{
  if(!audiencePattern.test(o.audience)||!accountPattern.test(o.serviceAccount))throw Error("WRITER_CONFIG_INVALID");
  const {audience,serviceAccount,subject}=o,fetcher=o.fetcher??fetch,now=o.now??Date.now;
  let used=false;
@@ -37,11 +39,24 @@ export function isolatedWriterToken(o:Options):()=>Promise<string>{
   }catch{throw Error("WRITER_STS_FAILED");}
   try{
    const started=now();if(!Number.isSafeInteger(started)||started<=0)throw Error("WRITER_CLOCK_INVALID");
-   const r=await fetcher(IAM+encodeURIComponent(serviceAccount)+":generateAccessToken",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json",Authorization:"Bearer "+intermediate},body:JSON.stringify({scope:[SCOPE],lifetime:"600s"}),redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)});
+   const r=await fetcher(IAM+encodeURIComponent(serviceAccount)+":generateAccessToken",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json",Authorization:"Bearer "+intermediate},body:JSON.stringify({scope:[scope],lifetime:lifetime+"s"}),redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)});
    const p=iam.safeParse(await json(r,"WRITER_IAM_FAILED"));if(!p.success)throw Error("WRITER_IAM_FAILED");
    const current=now(),expiry=Date.parse(p.data.expireTime);
-   if(!Number.isSafeInteger(current)||current<started||!Number.isFinite(expiry)||expiry<=current+60000||expiry>started+630000)throw Error("WRITER_IAM_FAILED");
-   return p.data.accessToken;
+   if(!Number.isSafeInteger(current)||current<started||!Number.isFinite(expiry)||expiry<=current+60000||expiry>started+lifetime*1000+30000)throw Error("WRITER_IAM_FAILED");
+   return {token:p.data.accessToken,expiresInSeconds:Math.floor((expiry-current)/1000)};
   }catch{throw Error("WRITER_IAM_FAILED");}
  };
+}
+
+// Preserve the existing future writer contract; not connected to production.
+export function isolatedWriterToken(o:Options):()=>Promise<string>{
+ const exchange=writerExchange(o,SCOPE,600);
+ return async()=> (await exchange()).token;
+}
+// Deliberately separate probe: a fixed non-Sheets scope and exact account.
+// No downstream call, token return, persistence or export.
+export function writerServiceAccountProbe(o:Options):()=>Promise<{expiresInSeconds:number}>{
+ if(o.serviceAccount!==PROBE_ACCOUNT)throw Error("WRITER_PROBE_ACCOUNT_INVALID");
+ const exchange=writerExchange(o,PROBE_SCOPE,300);
+ return async()=>{const result=await exchange();return {expiresInSeconds:result.expiresInSeconds};};
 }

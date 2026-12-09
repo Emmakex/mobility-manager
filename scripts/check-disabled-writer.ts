@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
-// Fixed transient systemd unit, issuer denial only. No CRM data or Google requests.
+// Fixed transient systemd unit: denial or explicit issuer-only signature verification. No Google or CRM.
 import {access,constants} from "node:fs/promises";
 import {readWriterSystemCredential} from "../src/auth/writer-system-credential.ts";
 import {CrmReadError} from "../src/crm/reader.ts";
@@ -15,7 +15,8 @@ async function requireUnreadable(path:string){
 }
 try{
  const dir=process.env.CREDENTIALS_DIRECTORY;
- if(process.argv.length!==2||!dir||dir!=="/run/credentials/mobility-writer-denial.service"||typeof process.getuid!=="function"||process.getuid()===0)throw Error("WRITER_RUNTIME_INVALID");
+ const issuerOnly=process.argv.length===3&&process.argv[2]==="--issuer-only";
+ if((process.argv.length!==2&&!issuerOnly)||!dir||dir!=="/run/credentials/mobility-writer-denial.service"||typeof process.getuid!=="function"||process.getuid()===0)throw Error("WRITER_RUNTIME_INVALID");
  await requireUnreadable("/etc/mobility-runtime/credentials/client.json");
  await requireUnreadable("/home/ubuntu/.mobility-identity-staging/config.json");
  await requireUnreadable("/home/ubuntu/.mobility-writer-staging/client.json");
@@ -30,15 +31,23 @@ try{
  const client=await loaded("client.json"),identity=await loaded("public-identity.json"),ca=await loaded("tls.crt");
  console.log("WRITER_SYSTEMD_CREDENTIALS_LOADED");
  const subject=privateWriterIssuerSubject({loadClient:async()=>client,loadIdentity:async()=>identity,loadCa:async()=>ca});
- await assertDisabledWriter(async()=>{
+ const checkedSubject=async()=>{
   try{return await subject();}
   catch(e){
    const codes=["ISSUER_DENIED","ISSUER_INVALID_CONFIG","ISSUER_INVALID_RESPONSE","ISSUER_INVALID_ASSERTION","ISSUER_UNAVAILABLE"];
    console.log("WRITER_ISSUER_RESULT="+(e instanceof CrmReadError&&codes.includes(e.code)?e.code:"UNKNOWN"));
    throw e;
   }
- });
- console.log("MOBILITY_WRITER_TRANSIENT_DENIAL_OK");
+ };
+ if(issuerOnly){
+  // The verifier checks the signature, exact issuer, client, audience, subject and lifetime.
+  // Never export the assertion, including on failure. No Google exchange.
+  await checkedSubject();
+  console.log("MOBILITY_WRITER_ISSUER_ASSERTION_VERIFIED");
+ }else{
+  await assertDisabledWriter(checkedSubject);
+  console.log("MOBILITY_WRITER_TRANSIENT_DENIAL_OK");
+ }
  console.log("NO_GOOGLE_REQUESTS");
  console.log("NO_CRM_WRITES");
 }catch(e){

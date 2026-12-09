@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {isolatedWriterToken} from "../src/auth/google-writer-federation.ts";
+const audience="//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/mobility-writer/providers/private-oidc";
+const account="mobility-crm-writer@synthetic-project.iam.gserviceaccount.com";
+const now=Date.parse("2026-12-09T12:00:00Z");
+const base={audience,serviceAccount:account,subject:async()=>"synthetic.jwt.assertion",now:()=>now};
+const intermediate="synthetic-federated-token";
+const final="synthetic-writer-token";
+const sts=()=>new Response(JSON.stringify({access_token:intermediate,issued_token_type:"urn:ietf:params:oauth:token-type:access_token",token_type:"Bearer",expires_in:600}));
+const iam=(expiry=now+600000)=>new Response(JSON.stringify({accessToken:final,expireTime:new Date(expiry).toISOString()}));
+test("writer identity rejects reader account and reader or foreign pool before network",()=>{
+ assert.throws(()=>isolatedWriterToken({...base,serviceAccount:account.replace("writer","reader")}),/WRITER_CONFIG_INVALID/);
+ assert.throws(()=>isolatedWriterToken({...base,audience:audience.replace("mobility-writer","mobility-ovh")}),/WRITER_CONFIG_INVALID/);
+ assert.throws(()=>isolatedWriterToken({...base,audience:audience.replace("private-oidc","other")}),/WRITER_CONFIG_INVALID/);
+});
+test("writer obtains one bounded token for fixed endpoints and scope",async()=>{
+ const calls:{url:string;init:RequestInit|undefined}[]=[];
+ const token=isolatedWriterToken({...base,fetcher:async(input,init)=>{
+  calls.push({url:String(input),init});return calls.length===1?sts():iam();
+ }});
+ assert.equal(await token(),final);
+ assert.equal(calls.length,2);
+ assert.equal(calls[0].url,"https://sts.googleapis.com/v1/token");
+ assert.equal(calls[1].url,"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/"+encodeURIComponent(account)+":generateAccessToken");
+ assert.equal(JSON.parse(String(calls[0].init?.body)).audience,audience);
+ assert.deepEqual(JSON.parse(String(calls[1].init?.body)),{scope:["https://www.googleapis.com/auth/spreadsheets"],lifetime:"600s"});
+ assert.equal(new Headers(calls[1].init?.headers).get("authorization"),"Bearer "+intermediate);
+ assert.ok(calls.every(c=>c.init?.method==="POST"&&c.init.redirect==="error"&&c.init.cache==="no-store"));
+ await assert.rejects(token(),/WRITER_TOKEN_ALREADY_ATTEMPTED/);
+ assert.equal(calls.length,2);
+});
+test("writer denial is redacted and does not retry",async()=>{
+ let calls=0;
+ const token=isolatedWriterToken({...base,fetcher:async()=>{calls++;return new Response("synthetic private body",{status:403});}});
+ await assert.rejects(token(),/^Error: WRITER_STS_FAILED$/);
+ await assert.rejects(token(),/WRITER_TOKEN_ALREADY_ATTEMPTED/);
+ assert.equal(calls,1);
+});
+test("writer refuses invalid lifetime and concurrent second token acquisition",async()=>{
+ let calls=0;
+ const token=isolatedWriterToken({...base,fetcher:async()=>++calls===1?sts():iam(now+3600000)});
+ const first=token();
+ await assert.rejects(token(),/WRITER_TOKEN_ALREADY_ATTEMPTED/);
+ await assert.rejects(first,/WRITER_IAM_FAILED/);
+ assert.equal(calls,2);
+});
+test("malformed writer assertion stops before the network",async()=>{
+ let calls=0;
+ const token=isolatedWriterToken({...base,subject:async()=>"invalid",fetcher:async()=>{calls++;return sts();}});
+ await assert.rejects(token(),/WRITER_SUBJECT_INVALID/);
+ assert.equal(calls,0);
+});

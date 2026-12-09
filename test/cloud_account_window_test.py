@@ -15,6 +15,9 @@ def save(event):
     p.write_text(json.dumps(s))
 def emit(x): print(json.dumps(x))
 if pathlib.Path(sys.argv[0]).name=="sleep":
+    if a==["5"]:
+        assert s["provider"]["disabled"] and not s["accountDisabled"]
+        sys.exit(0)
     assert a==["480"] and s["accountDisabled"] and s["provider"]["disabled"] and len(s["policy"]["bindings"])==1
     save("wait")
     sys.exit(1 if os.environ.get("MOCK_ABORT_WAIT")=="1" else 0)
@@ -24,6 +27,13 @@ elif a[:3]==["iam","service-accounts","set-iam-policy"]:
     s["policy"]=json.loads(pathlib.Path(a[4]).read_text())
     save("grant" if s["policy"]["bindings"] else "revoke")
 elif a[:3]==["iam","service-accounts","describe"]:
+    mode=os.environ.get("MOCK_READBACK","normal")
+    if not s["accountDisabled"]:
+        s["readbacks"]=s.get("readbacks",0)+1
+        p.write_text(json.dumps(s))
+        if mode=="invalid": emit({"email":a[3],"disabled":"false"});sys.exit(0)
+        if mode=="stale-always" or (mode=="stale-once" and s["readbacks"]==1):
+            emit({"email":a[3],"disabled":True});sys.exit(0)
     emit({"email":a[3],"disabled":s["accountDisabled"]})
 elif a[:3]==["iam","service-accounts","enable"]:
     assert s["events"][-1]=="wait" and s["provider"]["disabled"]
@@ -41,7 +51,7 @@ elif a[:4]==["iam","workload-identity-pools","providers","update-oidc"]:
 else: sys.exit("UNEXPECTED_MOCK_COMMAND")
 '''
 class StagedWindow(unittest.TestCase):
-    def exercise(self,abort):
+    def exercise(self,abort,readback="normal"):
         with tempfile.TemporaryDirectory() as td:
             root=pathlib.Path(td)
             scripts=root/"scripts"; scripts.mkdir()
@@ -57,7 +67,7 @@ class StagedWindow(unittest.TestCase):
             bin_dir=root/"bin"; bin_dir.mkdir()
             for name in ("gcloud","sleep"):
                 p=bin_dir/name;p.write_text(MOCK);p.chmod(0o755)
-            env=dict(os.environ,HOME=td,PATH=str(bin_dir)+":"+os.environ["PATH"],MOCK_STATE=str(state),MOCK_ABORT_WAIT="1" if abort else "0",MOBILITY_GOOGLE_PROJECT="kairoseth-mobility-manager")
+            env=dict(os.environ,HOME=td,PATH=str(bin_dir)+":"+os.environ["PATH"],MOCK_STATE=str(state),MOCK_ABORT_WAIT="1" if abort else "0",MOCK_READBACK=readback,MOBILITY_GOOGLE_PROJECT="kairoseth-mobility-manager")
             master,slave=pty.openpty()
             proc=subprocess.Popen(["bash",str(scripts/"cloud-account-window.sh"),"--authorize-staged-account-only",str(identity)],env=env,stdin=slave,stdout=slave,stderr=slave)
             os.close(slave)
@@ -91,10 +101,20 @@ class StagedWindow(unittest.TestCase):
                 self.assertNotEqual(rc,0)
                 self.assertEqual(events,["grant","wait","disable-provider","disable-account","revoke"])
                 self.assertNotIn(b"CLOUD_ACCOUNT_WINDOW_OPEN",output)
+            elif readback in ("stale-always","invalid"):
+                self.assertNotEqual(rc,0)
+                self.assertEqual(events,["grant","wait","enable-account","disable-provider","disable-account","revoke"])
+                self.assertNotIn(b"CLOUD_ACCOUNT_WINDOW_OPEN",output)
+                self.assertIn(b"ACCOUNT_ENABLE_NOT_CONFIRMED" if readback=="stale-always" else b"ACCOUNT_ENABLE_READBACK_INVALID",output)
+                self.assertEqual(result["readbacks"],3 if readback=="stale-always" else 1)
             else:
                 self.assertEqual(rc,0,output.decode(errors="replace"))
                 self.assertEqual(events,["grant","wait","enable-account","enable-provider","disable-provider","disable-account","revoke"])
                 self.assertTrue(closed)
+                self.assertEqual(result["readbacks"],2 if readback=="stale-once" else 1)
     def test_wait_precedes_activation_and_close(self): self.exercise(False)
     def test_failed_wait_never_activates_and_revokes(self): self.exercise(True)
+    def test_stale_readback_recovers_without_second_enable(self): self.exercise(False,"stale-once")
+    def test_unconfirmed_enable_closes_without_provider_open(self): self.exercise(False,"stale-always")
+    def test_invalid_readback_closes_immediately(self): self.exercise(False,"invalid")
 if __name__=="__main__":unittest.main()

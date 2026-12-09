@@ -101,5 +101,5 @@ test("membership directory is owner-only, immutable and projects configured effe
  assert.throws(()=>p.membershipDirectory(staff,now));
  assert.throws(()=>p.membershipDirectory({...staff,role:"owner"},now));
  assert.throws(()=>p.membershipDirectory(own,own.expiresAt));
- assert.throws(()=>p.membershipDirectory({...own,workspaceId:"other"} as typeof own,now));
+ assert.throws(()=>p.membershipDirectory({...own,workspaceId:"other"} as unknown as typeof own,now));
 });

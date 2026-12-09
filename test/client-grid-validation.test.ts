@@ -25,11 +25,7 @@ test("fixed read-only grid URL includes exact range and field mask",()=>{
  assert.equal(u.searchParams.get("ranges"),"'Clientes'!A1:K1000");
  assert.equal(u.searchParams.get("includeGridData"),"true");
  const mask=u.searchParams.get("fields")??"";
- assert.equal(mask,[
-  "spreadsheetId",
-  "properties(locale,timeZone)",
-  "sheets(properties(title,sheetType,gridProperties(rowCount,columnCount)),",
- ].slice(0,2).join(",")+",sheets("+
+ assert.equal(mask,"spreadsheetId,properties(locale,timeZone),sheets("+
   "properties(title,sheetType,gridProperties(rowCount,columnCount)),"+
   "data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue,"+
   "dataValidation(condition(type,values(userEnteredValue)),strict)"+"))))");
@@ -91,6 +87,6 @@ test("internal grid reader redacts schema failure and does not retry",async()=>{
  const reader=new GoogleSheetsReader({workbookId:"synthetic-workbook-identifier",token:async()=>"synthetic-read-only-token",fetcher:async()=>{
   calls++;return new Response(JSON.stringify({private:"do not print"}));
  }});
- await assert.rejects(reader.validatedClientGrid(),(e:unknown)=>e instanceof Error&&"code" in e&&e.code==="CLIENT_GRID_VALIDATION_FAILED");
+ await assert.rejects(reader.validatedClientGrid(),(e:unknown)=>e instanceof Error&&"code" in e&&e.code==="CLIENT_GRID_RESPONSE");
  assert.equal(calls,1);
 });

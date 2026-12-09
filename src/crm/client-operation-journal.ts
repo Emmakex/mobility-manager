@@ -20,6 +20,12 @@ const change=z.object({field:z.enum(["ID cliente","Nombre o empresa","Línea","E
 const planSchema=z.object({version:z.literal(1),table:z.literal("Clientes"),operation:z.enum(["create","rename"]),clientId:id,context,baseDigest:fingerprint,changes:z.array(change).min(1).max(4),fingerprint,requiresReview:z.literal(true),status:z.literal("preview-only"),executable:z.literal(false)}).strict();
 const reviewSchema=z.object({requestId:uuid,fingerprint,workspaceId:identity,reviewerId:identity,decision:z.enum(["approve-in-lab","reject"]),at:date,executable:z.literal(false)}).strict();
 const claimSchema=z.object({requestId:uuid,fingerprint,workspaceId:identity,reviewerId:identity,claimedAt:date,executable:z.literal(false)}).strict();
+const writeApprovalSchema=z.object({kind:z.literal("owner-client-write-v1"),requestId:uuid,fingerprint,gridBefore:fingerprint,gridAfter:fingerprint,workspaceId:z.literal("mobility-owner"),reviewerId:uuid,approvedAt:date}).strict();
+export type ClientWriteApproval=z.infer<typeof writeApprovalSchema>;
+const writeIntentSchema=z.object({requestId:uuid,fingerprint,workspaceId:identity,reviewerId:identity,gridBefore:fingerprint,gridAfter:fingerprint,at:date}).strict();
+const writeOutcomeSchema=z.object({requestId:uuid,fingerprint,transport:z.enum(["acknowledged","uncertain"]),observation:z.enum(["expected-state-observed","prior-state-observed","conflict","unavailable"]),at:date}).strict();
+export type ClientWriteIntent=z.infer<typeof writeIntentSchema>;
+export type ClientWriteOutcome=z.infer<typeof writeOutcomeSchema>;
 type Review=z.infer<typeof reviewSchema>;
 type Claim=z.infer<typeof claimSchema>;
 type Authority={workspaceId:string;ownerId:string};
@@ -64,7 +70,7 @@ export class ClientOperationJournal{
    if(!st.isDirectory()||st.uid!==process.getuid?.()||(st.mode&0o777)!==0o700||key.byteLength!==32)throw Error("PRIVATE_JOURNAL_REQUIRED");
    this.#root=root;this.#key=Buffer.from(key);
  }
- #name(requestId:string,kind:"plan"|"review"|"claim"){return uuid.parse(requestId)+"."+kind;}
+ #name(requestId:string,kind:"plan"|"review"|"claim"|"write-approval"|"write-intent"|"write-outcome"){return uuid.parse(requestId)+"."+kind;}
  #sync(){
    const fd=openSync(this.#root,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
    try{fsyncSync(fd);}finally{closeSync(fd);}
@@ -125,4 +131,36 @@ export class ClientOperationJournal{
    const v=claimSchema.parse({requestId,fingerprint:p.fingerprint,workspaceId:authority.workspaceId,reviewerId:authority.ownerId,claimedAt:at,executable:false});
    this.#append(this.#name(requestId,"claim"),v);return v;
  }
+ // Internal production-candidate records, distinct from lab review/claim files.
+ // Caller must establish real authorization and exclusive writer custody.
+ storeWriteApproval(input:ClientWriteApproval){
+   const v=writeApprovalSchema.parse(input),p=this.read(v.requestId);
+   checkAuthority(p,{workspaceId:v.workspaceId,ownerId:v.reviewerId});within(p,v.approvedAt);
+   if(p.fingerprint!==v.fingerprint||v.gridBefore===v.gridAfter)throw Error("WRITE_APPROVAL_MISMATCH");
+   this.#append(this.#name(v.requestId,"write-approval"),v);return v;
+ }
+ readWriteApproval(requestId:string){
+   const v=writeApprovalSchema.parse(this.#read(this.#name(requestId,"write-approval")));
+   if(v.requestId!==requestId)throw Error("WRITE_APPROVAL_MISMATCH");
+   return v;
+ }
+ reserveWriteIntent(input:ClientWriteIntent){
+   const v=writeIntentSchema.parse(input),p=this.read(v.requestId);
+   checkAuthority(p,{workspaceId:v.workspaceId,ownerId:v.reviewerId});within(p,v.at);
+   const a=this.readWriteApproval(v.requestId);
+   if(p.fingerprint!==v.fingerprint||v.gridBefore===v.gridAfter||a.fingerprint!==v.fingerprint||a.workspaceId!==v.workspaceId||a.reviewerId!==v.reviewerId||a.gridBefore!==v.gridBefore||a.gridAfter!==v.gridAfter||instant(a.approvedAt)>instant(v.at))throw Error("WRITE_INTENT_MISMATCH");
+   this.#append(this.#name(v.requestId,"write-intent"),v);return v;
+ }
+ recordWriteOutcome(input:ClientWriteOutcome){
+   const v=writeOutcomeSchema.parse(input);
+   const intent=writeIntentSchema.parse(this.#read(this.#name(v.requestId,"write-intent")));
+   if(intent.requestId!==v.requestId||intent.fingerprint!==v.fingerprint||instant(v.at)<instant(intent.at))throw Error("WRITE_OUTCOME_MISMATCH");
+   this.#append(this.#name(v.requestId,"write-outcome"),v);return v;
+ }
+ readWriteOutcome(requestId:string){
+   const v=writeOutcomeSchema.parse(this.#read(this.#name(requestId,"write-outcome")));
+   if(v.requestId!==requestId)throw Error("WRITE_OUTCOME_MISMATCH");
+   return v;
+ }
+
 }

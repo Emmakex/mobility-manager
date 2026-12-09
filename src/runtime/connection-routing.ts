@@ -39,12 +39,12 @@ function webAuthorization(p:URLSearchParams){
     p.get("client_id")===WEB_CLIENT&&p.get("redirect_uri")===WEB_CALLBACK&&p.get("response_type")==="code"&&p.get("scope")==="openid"&&
     p.get("code_challenge_method")==="S256"&&/^[A-Za-z0-9_-]{43}$/.test(p.get("state")??"")&&/^[A-Za-z0-9_-]{43}$/.test(p.get("code_challenge")??"");
 }
-export function selectRoute(method:string,url:string,callback:string,web=false):Route|null{
+export function selectRoute(method:string,url:string,callback:string,web=false,clientReview=false):Route|null{
   if(!validCallback(callback)||url.length>8192||!url.startsWith("/")||url.startsWith("//")||/[\r\n\\#\0]/.test(url))return null;
   let u:URL;try{u=new URL(url,origin);}catch{return null;}
   if(u.origin!==origin||u.pathname!==url.split("?")[0]||u.pathname.includes("%")||u.pathname.includes("//"))return null;
   const p=u.pathname;
-  if(web&&((method==="GET"&&!u.search&&/^\/app(?:\/(login|dashboard|clients|opportunities|inventory|finance|users))?$/.test(p))||(method==="GET"&&p==="/app/callback"&&u.search)||(method==="POST"&&p==="/app/logout"&&!u.search)))return {target:"web",path:p+u.search};
+  if(web&&((method==="GET"&&!u.search&&/^\/app(?:\/(login|dashboard|clients|opportunities|inventory|finance|users))?$/.test(p))||(method==="GET"&&p==="/app/callback"&&u.search)||(method==="POST"&&(p==="/app/logout"||(clientReview&&p==="/app/clients"))&&!u.search)))return {target:"web",path:p+u.search};
   if(!u.search&&((p==="/mcp"&&["GET","POST","DELETE"].includes(method))||(p===metadataPath&&method==="GET")))return {target:"mcp",path:p};
   if(method==="GET"&&p===asMetadataPath&&!u.search)return {target:"metadata",path:p};
   if(method==="GET"&&p===authorizationPath){

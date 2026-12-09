@@ -30,6 +30,10 @@ function parse(raw:unknown){
  if(new Set(records.map(r=>r.record.id)).size!==records.length)throw Error("CLIENT_GRID_DUPLICATE_ID");
  return {g,rows,records};
 }
+export function clientGridSnapshot(rawGrid:unknown){
+ const {g,records}=parse(rawGrid);
+ return {source:"google-sheets" as const,asOf:g.asOf,rows:records.map(r=>r.record)};
+}
 function requestCommand(p:Plan){
  if(p.operation==="create"){
   if(p.changes.length!==4||p.changes.some((c,i)=>c.field!==["ID cliente","Nombre o empresa","Línea","Estado"][i]||c.before!==null)||p.changes[0].after!==p.clientId||p.changes[3].after!=="Identificado")throw Error("CLIENT_PLAN_FIELDS");

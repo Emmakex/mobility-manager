@@ -7,7 +7,8 @@ import {WebSessions} from "../auth/web-sessions.ts";
 import type {CrmReader} from "../crm/reader.ts";
 import {parseDashboard} from "../crm/dashboard-ipc.ts";
 import {parseRecordPage} from "../crm/record-ipc.ts";
-import {page,table,metric,source,labels,escape,membershipDirectory} from "../ui/private-workspace.ts";
+import type {ClientReviewController} from "../crm/client-review-controller.ts";
+import {page,table,metric,source,labels,escape,membershipDirectory,clientReviewForms,clientReviewPage} from "../ui/private-workspace.ts";
 const HOST=new URL(WEB_ORIGIN).host,LOGIN="__Host-mobility-login",SESSION="__Host-mobility-session";
 const euros=(v:number|null)=>v===null?"—":new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(v/100);
 const cookie=(key:string,value:string,age:number,lax=false)=>key+"="+value+"; Path=/; Secure; HttpOnly; SameSite="+(lax?"Lax":"Strict")+"; Max-Age="+age;
@@ -20,7 +21,7 @@ function send(res:ServerResponse,status:number,body:string,headers:Record<string
  res.writeHead(status,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer","x-content-type-options":"nosniff","x-frame-options":"DENY","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers});
  res.end(body);
 }
-type Options={policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;socket?:Readonly<{fd:3}|{path:string}>;onDiagnostic?:(category:string)=>void};
+type Options={clientReview?:ClientReviewController;policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;socket?:Readonly<{fd:3}|{path:string}>;onDiagnostic?:(category:string)=>void};
 export async function startPrivateWebLab(o:Options){
  if(o.socket&&o.port!==undefined)throw Error("INVALID_LISTENER");
  const inherited=!!o.socket&&"fd" in o.socket;
@@ -28,7 +29,8 @@ export async function startPrivateWebLab(o:Options){
  const now=o.now??Date.now;
  let active=0;
  const server=createServer({requestTimeout:10000,maxHeaderSize:8192},(req,res)=>{
-   if((o.socket?req.socket.remoteAddress!==undefined:req.socket.remoteAddress!=="127.0.0.1")||req.headers.host!==HOST||req.headers.authorization!==undefined||req.headers["transfer-encoding"]!==undefined||Number(req.headers["content-length"]??0)!==0){send(res,403,page("Acceso denegado",""));return;}
+   const reviewPost=!!o.clientReview&&req.method==="POST"&&req.url==="/app/clients";
+   if((o.socket?req.socket.remoteAddress!==undefined:req.socket.remoteAddress!=="127.0.0.1")||req.headers.host!==HOST||req.headers.authorization!==undefined||req.headers["transfer-encoding"]!==undefined||(!reviewPost&&Number(req.headers["content-length"]??0)!==0)){send(res,403,page("Acceso denegado",""));return;}
    if(active>=8){send(res,503,page("Servicio ocupado",""));return;}
    active++;
    void(async()=>{
@@ -53,6 +55,16 @@ export async function startPrivateWebLab(o:Options){
        if(req.method==="POST"&&path==="/app/logout"){
          if(req.headers.origin!==WEB_ORIGIN){send(res,403,page("Acceso denegado",""));return;}
          o.sessions.logout(token);send(res,303,"",{location:"/app","set-cookie":cookie(SESSION,"",0)});return;
+       }
+       if(reviewPost){
+         if(req.headers.origin!==WEB_ORIGIN||req.headers["content-type"]!=="application/x-www-form-urlencoded"||!token||!/^\d{1,4}$/.test(req.headers["content-length"]??"")||Number(req.headers["content-length"])>4096){send(res,403,page("Acceso denegado",""));return;}
+         const owner=async()=>{const p=await o.sessions.principal(token);return p&&p.role==="owner"&&o.policy.permits(p,"clients",now())?p:null;};
+         const p=await owner();if(!p){send(res,403,page("Acceso denegado",""));return;}
+         const chunks:Buffer[]=[];let size=0;for await(const chunk of req){const b=Buffer.from(chunk);size+=b.length;if(size>4096)throw Error("FORM_LIMIT");chunks.push(b);}
+         if(size!==Number(req.headers["content-length"]))throw Error("FORM_LENGTH");
+         const result=await o.clientReview!.submit(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)),token,owner);
+         const again=await owner();if(!again||again.subject!==p.subject){send(res,403,page("Acceso caducado",""));return;}
+         send(res,200,page("Clientes",clientReviewPage(result),{modules:o.policy.modules(again,now()),role:again.role,current:"clients",reviewEnabled:true}),{"referrer-policy":"same-origin"});return;
        }
        if(req.method!=="GET"||!/^\/app(?:\/(dashboard|clients|opportunities|inventory|finance|users))?$/.test(path)){send(res,404,page("No encontrado",""));return;}
        const p=await o.sessions.principal(token);
@@ -93,7 +105,9 @@ export async function startPrivateWebLab(o:Options){
        // Recheck identity after reading to avoid disclosing a result following logout/revocation.
        const current=await o.sessions.principal(token);
        if(!current||current.subject!==p.subject||!o.policy.permits(current,m,now())){send(res,403,page("Acceso caducado",""));return;}
-       send(res,200,page(labels[m],source(asOf)+body,{...navigation,current:m}),pageHeaders);
+       const reviewEnabled=!!o.clientReview&&m==="clients"&&current.role==="owner"&&!!token;
+       if(reviewEnabled)body+=clientReviewForms(o.clientReview!.begin(current,token!));
+       send(res,200,page(labels[m],source(asOf)+body,{...navigation,current:m,reviewEnabled}),pageHeaders);
      }catch(e){
        if(o.onDiagnostic){
          const allowed=["LOGIN_INVALID_CALLBACK_FIELDS","LOGIN_INVALID_SESSION_STATE","LOGIN_INVALID_COOKIE","LOGIN_INVALID_STATE","LOGIN_INVALID_CODE","LOGIN_INVALID_ISSUER","LOGIN_PENDING_MISSING","LOGIN_STATE_MISMATCH","LOGIN_DENIED","LOGIN_INVALID","WEB_PROVIDER_UNAVAILABLE","INVALID_WEB_EXCHANGE"];

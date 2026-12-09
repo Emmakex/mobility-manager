@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {isolatedWriterToken,writerServiceAccountProbe} from "../src/auth/google-writer-federation.ts";
+import {isolatedWriterToken,writerServiceAccountProbe,isSafeWriterIamFailure} from "../src/auth/google-writer-federation.ts";
 const audience="//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/mobility-writer/providers/private-oidc";
 const account="mobility-crm-writer@synthetic-project.iam.gserviceaccount.com";
 const now=Date.parse("2026-12-09T12:00:00Z");
@@ -85,4 +85,23 @@ test("pinned account transport rejects unapproved endpoint and IAM before STS",a
  await assert.rejects(fetcher("https://sts.googleapis.com/v1/token",{method:"POST"}),/WRITER_PROBE_REQUEST_ORDER_INVALID/);
  await assert.rejects(fetcher(iamUrl,{method:"POST",redirect:"error",headers:{Authorization:"Bearer synthetic-federated-token"},body:JSON.stringify({scope:["https://www.googleapis.com/auth/spreadsheets"],lifetime:"300s"})}),/IAM_SCOPE_INVALID/);
  await assert.rejects(fetcher(iamUrl,{method:"POST"}),/WRITER_PROBE_REQUEST_ORDER_INVALID/);
+});
+
+test("account probe diagnostic distinguishes HTTP, transport, response and lifetime without sensitive output",async()=>{
+ const fixtures:[()=>Promise<Response>,string][]=[
+  [async()=>new Response("synthetic private body",{status:403}),"IAM_HTTP_403"],
+  [async()=>{throw Error("IAM_TRANSPORT_FAILED");},"IAM_TRANSPORT_FAILED"],
+  [async()=>new Response("synthetic invalid JSON"),"IAM_RESPONSE_INVALID"],
+  [async()=>new Response(JSON.stringify({accessToken:"synthetic-private-value"})),"IAM_RESPONSE_SCHEMA_INVALID"],
+  [async()=>iam(now+600000),"IAM_LIFETIME_OUT_OF_RANGE"],
+  [async()=>{throw Error("synthetic private exception");},"IAM_UNCLASSIFIED"]
+ ];
+ for(const [fixture,code] of fixtures){
+  let calls=0;
+  const probe=writerServiceAccountProbe({...base,serviceAccount:"mobility-crm-writer@kairoseth-mobility-manager.iam.gserviceaccount.com",fetcher:async()=>++calls===1?sts():fixture()});
+  await assert.rejects(probe(),(e:unknown)=>e instanceof Error&&e.message==="WRITER_IAM_FAILED:"+code&&isSafeWriterIamFailure(e.message));
+  await assert.rejects(probe(),/WRITER_TOKEN_ALREADY_ATTEMPTED/);
+  assert.equal(calls,2);
+ }
+ assert.equal(isSafeWriterIamFailure("WRITER_IAM_FAILED:synthetic private exception"),false);
 });

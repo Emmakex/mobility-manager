@@ -37,7 +37,7 @@ export class WebAccessPolicy{
  #effective(){
    if(!this.#loadStaff)return this.#members;
    try{
-     const staff=z.array(membership.extend({role:z.enum(["admin","commercial","operator","driver","accounting","reader"])})).max(99).parse(this.loadStaff());
+     const staff=z.array(membership.extend({role:z.enum(["admin","commercial","operator","driver","accounting","reader"])})).max(99).parse(this.#loadStaff());
      const result=new Map(this.#members);
      for(const m of staff){if(result.has(m.subject)||result.size>=100)throw Error("STAFF_MEMBERSHIP_CONFLICT");result.set(m.subject,Object.freeze({...m}));}
      return result;

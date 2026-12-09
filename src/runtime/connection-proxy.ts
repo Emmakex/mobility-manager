@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Private loopback proxy candidate. No credential storage, no public bind.
+import {fstatSync} from "node:fs";
 import {createServer,request as httpRequest,type IncomingMessage,type IncomingHttpHeaders,type ServerResponse} from "node:http";
 import {request as httpsRequest} from "node:https";
 import {X509Certificate} from "node:crypto";
@@ -33,7 +34,7 @@ export function privateIssuerTls(ca:string){
 export function webReferrerPolicy(path:string,method:string,status:number,upstream:unknown){
   return method==="GET"&&(status===200||status===403)&&/^\/app(?:\/(dashboard|clients|opportunities|inventory|finance|users))?$/.test(path)&&upstream==="same-origin"?"same-origin":"no-referrer";
 }
-function forward(input:Forward,res:ServerResponse):Promise<void>{
+function forward(input:Forward,res:ServerResponse,webSocket?:string):Promise<void>{
   return new Promise((resolve,reject)=>{
     const callback=(up:IncomingMessage)=>{
       const h=copy(up.headers,["content-type","content-length","content-encoding","location","set-cookie","www-authenticate","allow","content-security-policy","x-frame-options","x-content-type-options","referrer-policy","mcp-protocol-version","mcp-session-id","etag","last-modified"]);
@@ -51,7 +52,7 @@ function forward(input:Forward,res:ServerResponse):Promise<void>{
       up.pipe(res);
     };
     const opts={hostname:"127.0.0.1",method:input.method,path:input.route.path,headers:input.headers,agent:false as const,signal:AbortSignal.timeout(15000)};
-    const req=input.route.target==="mcp"?httpRequest({...opts,port:18083},callback):input.route.target==="web"?httpRequest({...opts,port:18087},callback):httpsRequest({...opts,port:18446,...privateIssuerTls(input.ca??"")},callback);
+    const req=input.route.target==="mcp"?httpRequest({...opts,port:18083},callback):input.route.target==="web"?httpRequest(webSocket?{...opts,socketPath:webSocket}:{...opts,port:18087},callback):httpsRequest({...opts,port:18446,...privateIssuerTls(input.ca??"")},callback);
     req.on("error",reject);
     res.once("close",()=>{req.destroy();resolve();});
     req.end(input.body);
@@ -62,12 +63,14 @@ async function readBody(req:IncomingMessage){
   for await(const part of req){const b=Buffer.from(part);size+=b.length;if(size>MAX_BODY)throw Error("BODY_LIMIT");chunks.push(b);}
   return Buffer.concat(chunks);
 }
-async function startPrivateProxy(config:Config,dispatch:Dispatch,port:0|18086){
+async function startPrivateProxy(config:Config,dispatch:Dispatch,listen:0|18086|Readonly<{fd:3}|{path:string}>){
   if(!validCallback(config.callback))throw Error("INVALID_CALLBACK");
+  const inherited=typeof listen!=="number"&&"fd" in listen;
+  if(inherited&&!fstatSync(3).isSocket())throw Error("INVALID_SOCKET_FD");
   const callback=config.callback;
   let active=0;
   const server=createServer({requestTimeout:10000,maxHeaderSize:16384},(req,res)=>{
-    if(req.socket.remoteAddress!=="127.0.0.1"||req.headers.host!==HOST){reply(res,403,"forbidden");return;}
+    if((typeof listen==="number"?req.socket.remoteAddress!=="127.0.0.1":req.socket.remoteAddress!==undefined)||req.headers.host!==HOST){reply(res,403,"forbidden");return;}
     if(active>=16){reply(res,503,"busy");return;}
     active++;res.once("close",()=>active--);
     void (async()=>{
@@ -109,9 +112,9 @@ async function startPrivateProxy(config:Config,dispatch:Dispatch,port:0|18086){
   });
   server.headersTimeout=5000;
   // Fixed candidate port or ephemeral lab, always bound to host loopback.
-  await new Promise<void>((ok,fail)=>{server.once("error",fail);server.listen(port,"127.0.0.1",()=>{server.off("error",fail);ok();});});
-  const address=server.address();if(!address||typeof address==="string")throw Error("BIND_FAILED");
-  return {port:address.port,close:async()=>{const closing=new Promise<void>((ok,fail)=>server.close(e=>e?fail(e):ok()));server.closeAllConnections();await closing;}};
+  await new Promise<void>((ok,fail)=>{server.once("error",fail);const ready=()=>{server.off("error",fail);ok();};if(typeof listen==="number")server.listen(listen,"127.0.0.1",ready);else server.listen(listen,ready);});
+  const address=server.address();if(inherited?(address!==null&&typeof address!=="string"):(!address||(typeof listen==="number"?typeof address==="string":typeof address!=="string"))){server.close();throw Error("BIND_FAILED");}
+  return {port:!address||typeof address==="string"?0:address.port,close:async()=>{const closing=new Promise<void>((ok,fail)=>server.close(e=>e?fail(e):ok()));server.closeAllConnections();await closing;}};
 }
 
 export function startConnectionProxy(config:Config,dispatch:Dispatch=forward){
@@ -120,4 +123,17 @@ export function startConnectionProxy(config:Config,dispatch:Dispatch=forward){
 // No caller-selected upstream, address, dispatch or production port.
 export function startPrivateConnectionProxy(config:Config){
   return startPrivateProxy(config,forward,18086);
+}
+
+// Fixed paths, no TCP fallback in the hardened production transport.
+export const PRIVATE_WEB_SOCKET="/run/mobility-private-web.sock";
+export const PRIVATE_PROXY_SOCKET="/run/mobility-connection-proxy.sock";
+export function startActivatedConnectionProxy(config:Config){
+  if(config.web!==true)throw Error("WEB_PROFILE_REQUIRED");
+  return startPrivateProxy(config,(input,res)=>forward(input,res,PRIVATE_WEB_SOCKET),{fd:3});
+}
+// Isolated test sockets only; never used by the production entrypoint.
+export function startSocketProxyLab(config:Config,proxyPath:string,webPath:string){
+  if(config.web!==true)throw Error("WEB_PROFILE_REQUIRED");
+  return startPrivateProxy(config,(input,res)=>forward(input,res,webPath),{path:proxyPath});
 }

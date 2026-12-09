@@ -4,7 +4,7 @@ import {open,lstat,constants} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
 import {resolve} from "node:path";
 import {validCallback} from "./connection-routing.ts";
-import {startPrivateConnectionProxy,trustedCa} from "./connection-proxy.ts";
+import {startPrivateConnectionProxy,startActivatedConnectionProxy,trustedCa} from "./connection-proxy.ts";
 const BASE="/etc/mobility-connection";
 export function parseProxyConfig(raw:string){
   const v:unknown=JSON.parse(raw);
@@ -34,7 +34,10 @@ async function main(){
   const cfg=parseProxyConfig(await publicFile("proxy-callback.json",4096));
   const loadCa=()=>publicFile("issuer-trust.pem",32768);
   trustedCa(await loadCa());
-  const proxy=await startPrivateConnectionProxy({callback:cfg.callback,loadCa,web:cfg.profile==="status-web"});
+  const activated=process.env.LISTEN_PID===String(process.pid)&&process.env.LISTEN_FDS==="1";
+  if(cfg.profile==="status-web"&&!activated)throw Error("PRIVATE_PROXY_SOCKET_REQUIRED");
+  if(cfg.profile==="status"&&(process.env.LISTEN_PID!==undefined||process.env.LISTEN_FDS!==undefined))throw Error("UNEXPECTED_ACTIVATION");
+  const proxy=cfg.profile==="status-web"?await startActivatedConnectionProxy({callback:cfg.callback,loadCa,web:true}):await startPrivateConnectionProxy({callback:cfg.callback,loadCa});
   let closing=false;
   const close=()=>{if(closing)return;closing=true;void proxy.close().catch(()=>{process.exitCode=1;});};
   process.once("SIGTERM",close);process.once("SIGINT",close);

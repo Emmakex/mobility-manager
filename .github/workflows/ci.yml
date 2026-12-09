@@ -24,6 +24,10 @@ jobs:
         run: |
           bash -n scripts/upgrade-private-web.sh
           sed -n "/<<\x27ROOT_APPLY\x27$/,/^ROOT_APPLY$/{ /<<\x27ROOT_APPLY\x27$/d; /^ROOT_APPLY$/d; p; }" scripts/upgrade-private-web.sh | bash -n
+      - name: Validate protected transport installer
+        run: |
+          bash -n scripts/upgrade-protected-web-transport.sh
+          sed -n "/<<\x27ROOT_APPLY\x27$/,/^ROOT_APPLY$/{ /<<\x27ROOT_APPLY\x27$/d; /^ROOT_APPLY$/d; p; }" scripts/upgrade-protected-web-transport.sh | bash -n
       - name: Validate membership directory upgrade
         run: |
           bash -n scripts/upgrade-membership-directory.sh
@@ -44,6 +48,7 @@ jobs:
       - run: python3 test/connection_resource_projection_test.py
       - run: python3 test/proxy_public_projection_test.py
       - run: python3 scripts/check-disposable-unix-bridge.py
+      - run: python3 scripts/check-activated-web-fixture.py
       - run: bash -n scripts/install-private-proxy.sh && python3 -m py_compile scripts/check-private-proxy.py
       - run: node --experimental-strip-types scripts/check-fixed-connection-listener.ts
       - run: bash -n scripts/install-private-connection-gateway.sh && python3 -m py_compile scripts/check-private-gateway.py

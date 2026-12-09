@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Local web access laboratory. Never mount on public demo routes before deployment approval.
+import {fstatSync} from "node:fs";
 import {createServer,type IncomingMessage,type ServerResponse} from "node:http";
 import {WebAccessPolicy,WEB_ORIGIN,WEB_MODULES,type WebModule} from "../auth/web-access.ts";
 import {WebSessions} from "../auth/web-sessions.ts";
@@ -19,12 +20,15 @@ function send(res:ServerResponse,status:number,body:string,headers:Record<string
  res.writeHead(status,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer","x-content-type-options":"nosniff","x-frame-options":"DENY","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers});
  res.end(body);
 }
-type Options={policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;onDiagnostic?:(category:string)=>void};
+type Options={policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;socket?:Readonly<{fd:3}|{path:string}>;onDiagnostic?:(category:string)=>void};
 export async function startPrivateWebLab(o:Options){
+ if(o.socket&&o.port!==undefined)throw Error("INVALID_LISTENER");
+ const inherited=!!o.socket&&"fd" in o.socket;
+ if(inherited&&!fstatSync(3).isSocket())throw Error("INVALID_SOCKET_FD");
  const now=o.now??Date.now;
  let active=0;
  const server=createServer({requestTimeout:10000,maxHeaderSize:8192},(req,res)=>{
-   if(req.socket.remoteAddress!=="127.0.0.1"||req.headers.host!==HOST||req.headers.authorization!==undefined||req.headers["transfer-encoding"]!==undefined||Number(req.headers["content-length"]??0)!==0){send(res,403,page("Acceso denegado",""));return;}
+   if((o.socket?req.socket.remoteAddress!==undefined:req.socket.remoteAddress!=="127.0.0.1")||req.headers.host!==HOST||req.headers.authorization!==undefined||req.headers["transfer-encoding"]!==undefined||Number(req.headers["content-length"]??0)!==0){send(res,403,page("Acceso denegado",""));return;}
    if(active>=8){send(res,503,page("Servicio ocupado",""));return;}
    active++;
    void(async()=>{
@@ -100,7 +104,7 @@ export async function startPrivateWebLab(o:Options){
    })();
  });
  server.headersTimeout=5000;
- await new Promise<void>((ok,fail)=>{server.once("error",fail);server.listen(o.port??0,"127.0.0.1",()=>{server.off("error",fail);ok();});});
- const a=server.address();if(!a||typeof a==="string")throw Error("LAB_BIND_FAILED");
- return {url:"http://127.0.0.1:"+a.port,close:()=>new Promise<void>((ok,fail)=>{server.close(e=>e?fail(e):ok());server.closeAllConnections();})};
+ await new Promise<void>((ok,fail)=>{server.once("error",fail);const ready=()=>{server.off("error",fail);ok();};if(o.socket)server.listen(o.socket,ready);else server.listen(o.port??0,"127.0.0.1",ready);});
+ const a=server.address();if(inherited?(a!==null&&typeof a!=="string"):(!a||(o.socket?typeof a!=="string":typeof a==="string"))){server.close();throw Error("LAB_BIND_FAILED");}
+ return {url:!a||typeof a==="string"?"":"http://127.0.0.1:"+a.port,close:()=>new Promise<void>((ok,fail)=>{server.close(e=>e?fail(e):ok());server.closeAllConnections();})};
 }

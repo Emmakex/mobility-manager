@@ -147,8 +147,52 @@ echo ACCOUNT_DISABLED_BASELINE_RECHECKED
 ACTIVATION_START="$SECONDS"
 CONDITION="$(python3 "$ROOT/cloud_sts_condition.py" bounded "$IDENTITY" "$CUTOFF")"
 gcloud iam service-accounts enable "$SA" --project="$PROJECT" --quiet >/dev/null
-gcloud iam service-accounts describe "$SA" --project="$PROJECT" --format=json |
-  python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["email"]==sys.argv[1] and p.get("disabled",False) is False; print("WRITER_ACCOUNT_TEMPORARILY_ENABLED")' "$SA"
+# A successful enable response is not a verified enabled state. Observe only;
+# never issue a second enable. Keep the provider disabled until confirmed.
+account_confirmed=0
+for attempt in 1 2 3; do
+  [[ "$(( SECONDS - ACTIVATION_START ))" -lt "$WINDOW_SECONDS" ]]
+  [[ "$(date +%s)" -lt "$(( CUTOFF - MIN_OPEN_REMAINING ))" ]]
+  if ! timeout 10s gcloud iam service-accounts describe "$SA" --project="$PROJECT" --format=json > "$WORK/account-readback.json"; then
+    echo ACCOUNT_ENABLE_READBACK_REQUEST_FAILED >&2
+    exit 1
+  fi
+  account_state="$(python3 - "$SA" "$WORK/account-readback.json" <<'PY'
+import json,sys
+try:
+    with open(sys.argv[2],encoding="utf-8") as f:
+        p=json.load(f)
+    if not isinstance(p,dict) or p.get("email")!=sys.argv[1]:
+        raise ValueError()
+    disabled=p.get("disabled",False)
+    if not isinstance(disabled,bool):
+        raise ValueError()
+    print("DISABLED" if disabled else "ENABLED")
+except Exception:
+    sys.exit("ACCOUNT_ENABLE_READBACK_INVALID")
+PY
+)"
+  if [[ "$account_state" == ENABLED ]]; then
+    account_confirmed=1
+    break
+  fi
+  echo "ACCOUNT_ENABLE_READBACK_STILL_DISABLED_ATTEMPT=$attempt"
+  if [[ "$attempt" != 3 ]]; then
+    sleep 5 &
+    WAIT_PID=$!
+    wait "$WAIT_PID"
+    WAIT_PID=""
+  fi
+done
+if [[ "$account_confirmed" != 1 ]]; then
+  echo ACCOUNT_ENABLE_NOT_CONFIRMED >&2
+  exit 1
+fi
+echo WRITER_ACCOUNT_TEMPORARILY_ENABLED
+# Revalidate the exact grant and unopened provider before opening it.
+read_policy
+python3 "$ROOT/cloud_account_policy.py" verify "$IDENTITY" "$NUMBER" "$WORK/current.json" "$UTC"
+[[ "$(read_provider | python3 "$ROOT/cloud_sts_condition.py" restore "$IDENTITY" "$NUMBER")" == BASE_CONDITION_PRESENT ]]
 [[ "$(( SECONDS - ACTIVATION_START ))" -lt "$WINDOW_SECONDS" ]]
 [[ "$(date +%s)" -lt "$(( CUTOFF - MIN_OPEN_REMAINING ))" ]]
 gcloud "${PROVIDER[@]}" update-oidc private-oidc "${FLAGS[@]}" --no-disabled --attribute-condition="$CONDITION" --quiet >/dev/null
@@ -158,6 +202,6 @@ REMAINING="$(( WINDOW_SECONDS - (SECONDS - ACTIVATION_START) ))"
 [[ "$REMAINING" -gt 0 && "$REMAINING" -le "$WINDOW_SECONDS" ]]
 echo CLOUD_ACCOUNT_WINDOW_OPEN
 echo "ACCOUNT_OPERATOR_WINDOW_REMAINING_SECONDS=$REMAINING"
-echo "Run the prepared account-only OVH command once; press Enter to close."
+echo "Run OVH only while this terminal is waiting after CLOUD_ACCOUNT_WINDOW_OPEN. Never run if closed or aborted; press Enter to close."
 if ! read -r -t "$REMAINING" _; then echo CLOUD_ACCOUNT_WINDOW_READ_ENDED; fi
 exit 0

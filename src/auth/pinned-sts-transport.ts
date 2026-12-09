@@ -6,15 +6,25 @@ import {checkServerIdentity} from "node:tls";
 import {isIP} from "node:net";
 const HOST="sts.googleapis.com";
 const URL="https://"+HOST+"/v1/token";
-export function pinnedStsFetch(ip:string):typeof fetch{
+const IAM_HOST="iamcredentials.googleapis.com";
+const IAM_PATH="/v1/projects/-/serviceAccounts/"+encodeURIComponent("mobility-crm-writer@kairoseth-mobility-manager.iam.gserviceaccount.com")+":generateAccessToken";
+const IAM_URL="https://"+IAM_HOST+IAM_PATH;
+function pinnedPost(ip:string,host:string,path:string,url:string,iam:boolean):typeof fetch{
  if(isIP(ip)!==4)throw Error("STS_IP_INVALID");
  return async(input,init)=>{
-  if(input!==URL||init?.method!=="POST"||init.redirect!=="error"||typeof init.body!=="string"||Buffer.byteLength(init.body)>32768)throw Error("STS_REQUEST_INVALID");
+  if(input!==url||init?.method!=="POST"||init.redirect!=="error"||typeof init.body!=="string"||Buffer.byteLength(init.body)>32768)throw Error("STS_REQUEST_INVALID");
   const body=init.body;
+  const headers=new Headers(init.headers);
+  const auth=headers.get("authorization");
+  if(iam){
+   if(!auth||!/^Bearer [A-Za-z0-9._~+\\/-]{20,8192}={0,2}$/.test(auth))throw Error("IAM_REQUEST_INVALID");
+   const payload=JSON.parse(body);
+   if(Object.keys(payload).sort().join(",")!=="lifetime,scope"||payload.lifetime!=="300s"||!Array.isArray(payload.scope)||payload.scope.length!==1||payload.scope[0]!=="https://www.googleapis.com/auth/userinfo.email")throw Error("IAM_SCOPE_INVALID");
+  }else if(auth!==null)throw Error("STS_REQUEST_INVALID");
   return new Promise<Response>((resolve,reject)=>{
-   const req=request({hostname:ip,port:443,servername:HOST,checkServerIdentity:(_host,cert)=>checkServerIdentity(HOST,cert),
-    rejectUnauthorized:true,path:"/v1/token",method:"POST",agent:false,signal:init.signal??AbortSignal.timeout(15000),
-    headers:{Host:HOST,"Content-Type":"application/json","Content-Length":Buffer.byteLength(body),Accept:"application/json"}},res=>{
+   const req=request({hostname:ip,port:443,servername:host,checkServerIdentity:(_host,cert)=>checkServerIdentity(host,cert),
+    rejectUnauthorized:true,path,method:"POST",agent:false,signal:init.signal??AbortSignal.timeout(15000),
+    headers:{Host:host,...(iam?{Authorization:auth!}:{}),"Content-Type":"application/json","Content-Length":Buffer.byteLength(body),Accept:"application/json"}},res=>{
     const code=res.statusCode??0;
     if(code!==200){res.destroy();reject(Error("STS_HTTP_DENIED_OR_FAILED"));return;}
     const chunks:Buffer[]=[];let size=0;
@@ -25,5 +35,17 @@ export function pinnedStsFetch(ip:string):typeof fetch{
    });
    req.on("error",()=>reject(Error("STS_TRANSPORT_FAILED")));req.end(body);
   });
+ };
+}
+
+export function pinnedStsFetch(ip:string):typeof fetch{return pinnedPost(ip,HOST,"/v1/token",URL,false);}
+// Allow exactly the existing STS endpoint and the fixed account IAM endpoint.
+export function pinnedWriterProbeFetch(stsIp:string,iamIp:string):typeof fetch{
+ const sts=pinnedStsFetch(stsIp),iam=pinnedPost(iamIp,IAM_HOST,IAM_PATH,IAM_URL,true);
+ let stage=0;
+ return async(input,init)=>{
+  if(stage===0&&input===URL){stage=1;return sts(input,init);}
+  if(stage===1&&input===IAM_URL){stage=2;return iam(input,init);}
+  throw Error("WRITER_PROBE_REQUEST_ORDER_INVALID");
  };
 }

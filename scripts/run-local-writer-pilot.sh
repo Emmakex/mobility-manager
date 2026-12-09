@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Explicit owner-run local or STS-only pilot. STS mode requires separate cloud window.
-# No token export, IAM impersonation, CRM writes or permanent service installation.
+# Account-only mode requires separately authorized cloud account window.
+# No token export, CRM writes or permanent service installation.
 set -Eeuo pipefail
 set +x
 umask 077
-[[ ( "$#" == 1 && "$1" == --authorize-local-issuer-only ) || ( "$#" == 2 && "$1" == --authorize-sts-only && "$2" =~ ^[0-9]{6,20}$ ) ]]
+[[ ( "$#" == 1 && "$1" == --authorize-local-issuer-only ) || ( "$#" == 2 && ( "$1" == --authorize-sts-only || "$1" == --authorize-account-only ) && "$2" =~ ^[0-9]{6,20}$ ) ]]
 PROBE=(--issuer-only)
 if [[ "$1" == --authorize-sts-only ]]; then
   PROBE=(--sts-only "$2")
+elif [[ "$1" == --authorize-account-only ]]; then
+  PROBE=(--account-only "$2")
 fi
 [[ "$(id -un)" == ubuntu && "$HOME" == /home/ubuntu && "$(hostname -s)" == kairoseth-devops-01 && "${GITHUB_ACTIONS:-}" != true ]]
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -77,7 +80,7 @@ sudo -n systemd-run --unit="$ENABLE" --wait --pipe --collect \
   --property=UMask=0077 --property=NoNewPrivileges=yes \
   --property=IPAddressDeny=any --property=IPAddressAllow=127.0.0.1/32 \
   /usr/bin/python3 -E -s -B "$GUARD/local-writer-pilot-control.py" enable
-# Exactly one positive probe; STS mode only exchanges the assertion, never impersonates.
+# Exactly one positive probe; account mode requests only the fixed narrow scope.
 bash "$ROOT/scripts/check-disabled-writer-runtime.sh" "${PROBE[@]}"
 # Normal closure executes the same independently installed guard immediately.
 close_guard
@@ -91,8 +94,11 @@ closed=1
 if [[ "$1" == --authorize-local-issuer-only ]]; then
   echo MOBILITY_LOCAL_WRITER_PILOT_OK
   echo NO_GOOGLE_REQUESTS
-else
+elif [[ "$1" == --authorize-sts-only ]]; then
   echo MOBILITY_WRITER_STS_LOCAL_CLOSURE_OK
   echo CLOUD_PROVIDER_CLOSURE_REQUIRED
+else
+  echo MOBILITY_WRITER_ACCOUNT_LOCAL_CLOSURE_OK
+  echo CLOUD_ACCOUNT_AND_PROVIDER_CLOSURE_REQUIRED
 fi
 echo NO_CRM_WRITES

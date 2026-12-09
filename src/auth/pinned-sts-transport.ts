@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
-// Fixed STS-only TLS transport. DNS resolution is performed by the operator
+// Fixed STS/IAM probe TLS transport. DNS resolution is performed by the operator
 // wrapper before the dynamic-UID unit starts; no general DNS or proxy needed.
 import {request} from "node:https";
 import {checkServerIdentity} from "node:tls";
@@ -17,7 +17,7 @@ function pinnedPost(ip:string,host:string,path:string,url:string,iam:boolean):ty
   const headers=new Headers(init.headers);
   const auth=headers.get("authorization");
   if(iam){
-   if(!auth||!/^Bearer [A-Za-z0-9._~+\\/-]{20,8192}={0,2}$/.test(auth))throw Error("IAM_REQUEST_INVALID");
+   if(!auth||!/^Bearer [A-Za-z0-9._~+\/-]{20,8192}={0,2}$/.test(auth))throw Error("IAM_REQUEST_INVALID");
    const payload=JSON.parse(body);
    if(Object.keys(payload).sort().join(",")!=="lifetime,scope"||payload.lifetime!=="300s"||!Array.isArray(payload.scope)||payload.scope.length!==1||payload.scope[0]!=="https://www.googleapis.com/auth/userinfo.email")throw Error("IAM_SCOPE_INVALID");
   }else if(auth!==null)throw Error("STS_REQUEST_INVALID");

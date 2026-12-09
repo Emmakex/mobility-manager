@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {previewClientOperation} from "../src/crm/client-operation-plan.ts";
+import {prepareClientCellWrite,reconcileClientCellWrite} from "../src/crm/client-cell-write.ts";
+import {HEADERS} from "../src/crm/schema.ts";
+const at="2026-01-01T10:00:00.000Z";
+const context={workspaceId:"mobility-owner",actorId:"fixture-owner",requestId:"11111111-1111-4111-8111-111111111111",createdAt:at,expiresAt:"2026-01-01T10:15:00.000Z"};
+const row=["CLI-1","Cliente existente","","Transportes","","","","Activo","","","Nota privada"];
+const grid=()=>({source:"google-sheets",asOf:at,rowCount:301,rows:[[...HEADERS.Clientes],row.slice()]});
+const snapshot={source:"google-sheets",asOf:at,rows:[{id:"CLI-1",name:"Cliente existente",line:"Transportes",state:"Activo"}]};
+test("create writes only A B D H using RAW, retains other cells and reconciles exactly",()=>{
+ const p=previewClientOperation(context,snapshot,{operation:"create",clientId:"CLI-2",name:"Nuevo cliente",line:"Ambas"});
+ const v=prepareClientCellWrite(p,grid(),at);
+ assert.equal(v.executable,false);assert.equal(v.row,3);assert.equal(v.body.valueInputOption,"RAW");
+ assert.deepEqual(v.body.data.map(x=>x.range),["'Clientes'!A3","'Clientes'!B3","'Clientes'!D3","'Clientes'!H3"]);
+ assert.equal(reconcileClientCellWrite(v,grid()),"prior-state-observed");
+ const after=grid();after.rows.push(["CLI-2","Nuevo cliente","","Ambas","","","","Identificado"]);
+ assert.equal(reconcileClientCellWrite(v,after),"expected-state-observed");
+ after.rows[1][10]="Cambio externo";
+ assert.equal(reconcileClientCellWrite(v,after),"conflict");
+});
+test("rename changes only B and rejects stale or tampered plans, formula rows and partial rows",()=>{
+ const p=previewClientOperation(context,snapshot,{operation:"rename",clientId:"CLI-1",name:"Nombre nuevo"});
+ const v=prepareClientCellWrite(p,grid(),at);
+ assert.deepEqual(v.body.data,[{range:"'Clientes'!B2",majorDimension:"ROWS",values:[["Nombre nuevo"]]}]);
+ const after=grid();after.rows[1][1]="Nombre nuevo";
+ assert.equal(reconcileClientCellWrite(v,after),"expected-state-observed");
+ assert.throws(()=>prepareClientCellWrite(p,after,at));
+ assert.throws(()=>prepareClientCellWrite({...p,changes:[{field:"Nombre o empresa",before:"Otro",after:"Nombre nuevo"}]},grid(),at));
+ const formula=grid();formula.rows.push(["", "=\"\""]);assert.throws(()=>prepareClientCellWrite(p,formula,at));
+ const partial=grid();partial.rows.push(["","","","", "Dato sin ID"]);assert.throws(()=>prepareClientCellWrite(p,partial,at));
+ assert.throws(()=>prepareClientCellWrite(p,grid(),"2026-01-01T10:15:00.000Z"));
+});

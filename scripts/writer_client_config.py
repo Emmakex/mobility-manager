@@ -43,7 +43,11 @@ def verify_writer_config(actual, allow_default_scopes=False):
             # Keycloak may materialize its documented false lightweight default.
             if config.get("lightweight.claim")=="false":
                 del config["lightweight.claim"]
-            if config.get("included.client.audience")=="":
-                del config["included.client.audience"]
+            # Keycloak 26.8.2 getEffectiveModel materializes UserInfo=false
+            # from id.token.claim=false even for this audience mapper.
+            if config.get("userinfo.token.claim")=="false":
+                del config["userinfo.token.claim"]
+            # Never normalize included.client.audience (even empty): it
+            # takes precedence over included.custom.audience in Keycloak.
         if config!=e["config"]:
             raise ValueError("WRITER_MAPPER_CONFIG")

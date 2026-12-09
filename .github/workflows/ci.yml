@@ -41,6 +41,8 @@ jobs:
       - name: Exercise private entry with real Caddy 2.11.7
         run: python3 test/private_only_caddy_http.py
       - run: python3 test/mobility_edge_logging_test.py
+      - run: bash -n scripts/google-writer-wif-provision.sh && python3 test/writer_cloud_provision_test.py
+      - run: python3 -m py_compile scripts/provision-private-writer-client.py scripts/writer_client_config.py && python3 test/writer_client_config_test.py
       - run: npm run typecheck
       - run: npm test
       - run: node --test test/private-db-port.test.mjs

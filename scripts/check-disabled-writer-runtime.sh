@@ -23,8 +23,10 @@ flock -n 9
 openssl x509 -in "$ISSUER/tls.crt" -noout -checkend 3600 >/dev/null
 sudo -v
 [[ "$(systemctl show "$UNIT" -p LoadState --value)" == not-found ]]
-! getent passwd mobility-writer-denial >/dev/null
-! getent group mobility-writer-denial >/dev/null
+if getent passwd mobility-writer-denial >/dev/null || getent group mobility-writer-denial >/dev/null; then
+  echo WRITER_OS_IDENTITY_COLLISION >&2
+  exit 1
+fi
 STAGE="$(sudo mktemp -d /opt/mobility-writer-denial.XXXXXXXX)"
 cleanup(){
   local rc=$?

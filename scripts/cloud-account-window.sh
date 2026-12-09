@@ -149,6 +149,8 @@ CONDITION="$(python3 "$ROOT/cloud_sts_condition.py" bounded "$IDENTITY" "$CUTOFF
 gcloud iam service-accounts enable "$SA" --project="$PROJECT" --quiet >/dev/null
 gcloud iam service-accounts describe "$SA" --project="$PROJECT" --format=json |
   python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["email"]==sys.argv[1] and p.get("disabled",False) is False; print("WRITER_ACCOUNT_TEMPORARILY_ENABLED")' "$SA"
+[[ "$(( SECONDS - ACTIVATION_START ))" -lt "$WINDOW_SECONDS" ]]
+[[ "$(date +%s)" -lt "$(( CUTOFF - MIN_OPEN_REMAINING ))" ]]
 gcloud "${PROVIDER[@]}" update-oidc private-oidc "${FLAGS[@]}" --no-disabled --attribute-condition="$CONDITION" --quiet >/dev/null
 read_provider | python3 "$ROOT/cloud_sts_condition.py" open "$IDENTITY" "$CUTOFF" "$NUMBER"
 [[ "$(date +%s)" -lt "$(( CUTOFF - MIN_OPEN_REMAINING ))" ]]

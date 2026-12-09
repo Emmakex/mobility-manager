@@ -240,7 +240,8 @@ def run(port):
             stage="WEB_PRIVATE_RECORDS"
             s,_,body=web_browser.request("/app/clients")
             expected(s,200);require("Google Sheets" in body and "No hay registros." in body)
-            expected(web_browser.request("/app/users")[0],200)
+            s,_,body=web_browser.request("/app/users");expected(s,200)
+            require("Directorio de usuarios" in body and "Tu cuenta" in body and "Política de acceso" in body)
             stage="WEB_LOGOUT"
             cookie_header="; ".join(k+"="+v for k,v in web_browser.cookies.items())
             con=http.client.HTTPConnection("127.0.0.1",port,timeout=20)

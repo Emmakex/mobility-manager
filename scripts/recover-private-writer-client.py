@@ -68,7 +68,12 @@ def main(mode):
     actual=client(ident)
     stage="VERIFY_DISABLED_WRITER"
     require(actual.get("enabled") is False)
-    verify_writer_config(actual,allow_default_scopes=True)
+    try:
+        verify_writer_config(actual,allow_default_scopes=True)
+    except ValueError as exc:
+        codes={"DEFAULT_SCOPES_INVALID","WRITER_CONFIG_MISMATCH","WRITER_MAPPER_COUNT","WRITER_MAPPER_NAME","WRITER_MAPPER_TYPE","WRITER_MAPPER_CONFIG"}
+        print("WRITER_CONFIG_CHECK="+(str(exc) if str(exc) in codes else "UNKNOWN"),file=sys.stderr)
+        raise
     require(not any(p.exists() or p.is_symlink() for p in (OUT/"client.json",OUT/"public-identity.json")))
     subject_user=user(ident);subject=subject_user["id"]
     require(str(uuid.UUID(subject))==subject and subject!=reader_user["id"] and subject_user["username"]=="service-account-"+CLIENT and subject_user["enabled"] is True)

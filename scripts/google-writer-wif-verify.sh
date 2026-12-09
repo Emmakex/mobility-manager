@@ -3,7 +3,9 @@
 set -Eeuo pipefail
 umask 077
 set +x
-[[ "$#" == 1 ]] || { echo "Usage: google-writer-wif-verify.sh PUBLIC_WRITER_IDENTITY_JSON"; exit 1; }
+[[ "$#" == 1 || ( "$#" == 2 && "$2" == --verify-jwks ) ]] || { echo "Usage: google-writer-wif-verify.sh PUBLIC_WRITER_IDENTITY_JSON [--verify-jwks]"; exit 1; }
+VERIFY_JWKS=0
+if [[ "$#" == 2 ]]; then VERIFY_JWKS=1; fi
 : "${MOBILITY_GOOGLE_PROJECT:?Dedicated Google project required}"
 PROJECT="$MOBILITY_GOOGLE_PROJECT"
 [[ "$PROJECT" =~ ^[a-z][a-z0-9-]{4,29}$ ]]
@@ -103,6 +105,23 @@ assert p["oidc"]["issuerUri"]==sys.argv[3] and p["oidc"]["allowedAudiences"]==[s
 assert p["attributeMapping"]=={"google.subject":"assertion.sub"} and p["attributeCondition"]==sys.argv[5]
 print("WRITER_PROVIDER_DISABLED_AND_RESTRICTED")
 PY
+if [[ "$VERIFY_JWKS" == 1 ]]; then
+  python3 - "$WORK/writer-provider.json" "$WORK/jwks.json" <<'PY'
+import json,sys
+provider=json.load(open(sys.argv[1]))
+expected=json.load(open(sys.argv[2]))
+raw=provider["oidc"].get("jwksJson")
+if not isinstance(raw,str) or not raw or len(raw)>32768:
+    sys.exit("WRITER_CLOUD_JWKS_NOT_RETURNED")
+try:
+    actual=json.loads(raw)
+    assert set(actual)=={"keys"} and isinstance(actual["keys"],list)
+    assert sorted(actual["keys"],key=lambda k:k["kid"])==sorted(expected["keys"],key=lambda k:k["kid"])
+except Exception:
+    sys.exit("WRITER_CLOUD_JWKS_MISMATCH")
+print("WRITER_CLOUD_JWKS_MATCH")
+PY
+fi
 echo MOBILITY_WRITER_CLOUD_DISABLED_OK
 echo NO_CLOUD_CHANGES
 echo NO_CRM_WRITES

@@ -51,7 +51,7 @@ export function clientGridReadUrl(workbookId:string):URL{
  const u=new URL("https://sheets.googleapis.com/v4/spreadsheets/"+workbookId);
  u.searchParams.set("ranges",a1("Clientes","A1:K"+MAX_GRID_ROWS));
  u.searchParams.set("includeGridData","true");
- u.searchParams.set("fields","spreadsheetId,properties(locale,timeZone),sheets(properties(title,sheetType,gridProperties(rowCount,columnCount)),data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue,dataValidation(condition(type,values(userEnteredValue)),strict))))");
+ u.searchParams.set("fields","spreadsheetId,properties(locale,timeZone),sheets(properties(title,sheetType,gridProperties(rowCount,columnCount)),data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue,dataValidation(condition(type,values(userEnteredValue)),strict)))))");
  return u;
 }
 // The server-supplied workbook ID is a trusted configuration input, not a user

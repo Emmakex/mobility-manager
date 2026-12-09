@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {isolatedWriterToken} from "../src/auth/google-writer-federation.ts";
+import {isolatedWriterToken,writerServiceAccountProbe} from "../src/auth/google-writer-federation.ts";
 const audience="//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/mobility-writer/providers/private-oidc";
 const account="mobility-crm-writer@synthetic-project.iam.gserviceaccount.com";
 const now=Date.parse("2026-12-09T12:00:00Z");
@@ -51,4 +51,25 @@ test("malformed writer assertion stops before the network",async()=>{
  const token=isolatedWriterToken({...base,subject:async()=>"invalid",fetcher:async()=>{calls++;return sts();}});
  await assert.rejects(token(),/WRITER_SUBJECT_INVALID/);
  assert.equal(calls,0);
+});
+
+test("service account probe requests only email scope and returns metadata once",async()=>{
+ const serviceAccount="mobility-crm-writer@kairoseth-mobility-manager.iam.gserviceaccount.com";
+ const calls:{url:string;init:RequestInit|undefined}[]=[];
+ const probe=writerServiceAccountProbe({...base,serviceAccount,fetcher:async(input,init)=>{
+  calls.push({url:String(input),init});return calls.length===1?sts():iam(now+300000);
+ }});
+ assert.deepEqual(await probe(),{expiresInSeconds:300});
+ assert.equal(calls.length,2);
+ assert.equal(calls[1].url,"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/"+encodeURIComponent(serviceAccount)+":generateAccessToken");
+ assert.deepEqual(JSON.parse(String(calls[1].init?.body)),{scope:["https://www.googleapis.com/auth/userinfo.email"],lifetime:"300s"});
+ await assert.rejects(probe(),/WRITER_TOKEN_ALREADY_ATTEMPTED/);
+ assert.equal(calls.length,2);
+ assert.throws(()=>writerServiceAccountProbe(base),/WRITER_PROBE_ACCOUNT_INVALID/);
+});
+test("service account probe refuses token lifetime beyond pilot limit",async()=>{
+ let calls=0;
+ const probe=writerServiceAccountProbe({...base,serviceAccount:"mobility-crm-writer@kairoseth-mobility-manager.iam.gserviceaccount.com",fetcher:async()=>++calls===1?sts():iam(now+600000)});
+ await assert.rejects(probe(),/WRITER_IAM_FAILED/);
+ assert.equal(calls,2);
 });

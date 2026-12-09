@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Owner-operated account probe candidate. Never run before separate IAM approval,
+# fresh observed-access review and confirmation of workbook sharing.
+set -Eeuo pipefail
+set +x
+umask 077
+[[ "$#" == 2 && ( "$1" == plan || "$1" == close || "$1" == --authorize-account-only ) ]]
+[[ "${MOBILITY_GOOGLE_PROJECT:-}" == kairoseth-mobility-manager ]]
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT=kairoseth-mobility-manager
+SA="mobility-crm-writer@$PROJECT.iam.gserviceaccount.com"
+IDENTITY="$2"
+export CLOUDSDK_CORE_DISABLE_PROMPTS=1
+PROVIDER=(iam workload-identity-pools providers)
+FLAGS=(--project="$PROJECT" --location=global --workload-identity-pool=mobility-writer)
+WORK="$(mktemp -d)"
+armed=0
+read_policy(){
+  gcloud iam service-accounts get-iam-policy "$SA" --project="$PROJECT" --format=json > "$WORK/current.json"
+}
+set_policy(){
+  gcloud iam service-accounts set-iam-policy "$SA" "$1" --project="$PROJECT" --quiet >/dev/null
+}
+read_provider(){
+  gcloud "${PROVIDER[@]}" describe private-oidc "${FLAGS[@]}" --format=json
+}
+read_number(){
+  NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')" || return 1
+  [[ "$NUMBER" =~ ^[0-9]{6,20}$ ]]
+}
+verify_account_disabled(){
+  gcloud iam service-accounts describe "$SA" --project="$PROJECT" --format=json |
+    python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["email"]==sys.argv[1] and p.get("disabled") is True' "$SA"
+}
+close_window(){
+  local ok=1
+  # Attempt both disable operations independently. Do not rely on trap alone.
+  gcloud "${PROVIDER[@]}" update-oidc private-oidc "${FLAGS[@]}" --disabled --quiet >/dev/null || ok=0
+  gcloud iam service-accounts disable "$SA" --project="$PROJECT" --quiet >/dev/null || ok=0
+  verify_account_disabled || ok=0
+  if [[ "$ok" != 1 ]]; then
+    echo ACCOUNT_DISABLE_STATE_UNCERTAIN >&2
+    return 1
+  fi
+  echo ACCOUNT_AND_PROVIDER_DISABLE_REQUESTS_COMPLETED
+  [[ -f "$IDENTITY" && ! -L "$IDENTITY" ]] || return 1
+  read_number || return 1
+  read_policy || return 1
+  python3 "$ROOT/cloud_account_policy.py" restore "$IDENTITY" "$NUMBER" "$WORK/current.json" > "$WORK/restore.json" || return 1
+  if [[ "$(cat "$WORK/restore.json")" != null ]]; then
+    set_policy "$WORK/restore.json" || return 1
+  fi
+  read_policy || return 1
+  python3 "$ROOT/cloud_account_policy.py" restore "$IDENTITY" "$NUMBER" "$WORK/current.json" > "$WORK/check.json" || return 1
+  [[ "$(cat "$WORK/check.json")" == null ]] || return 1
+  echo ACCOUNT_TEMPORARY_GRANT_ABSENT
+  # Existing close restores the provider condition only after disable and
+  # reruns the original disabled-account/provider/keys/reader verifier.
+  bash "$ROOT/cloud-sts-window.sh" close "$IDENTITY" || return 1
+  echo CLOUD_ACCOUNT_WINDOW_CLOSED
+}
+cleanup(){
+  local rc=$?
+  trap - EXIT INT TERM HUP
+  if [[ "$armed" == 1 ]]; then
+    if ! close_window; then
+      echo CLOUD_ACCOUNT_MANUAL_CLOSE_REQUIRED >&2
+      rc=1
+    fi
+  fi
+  rm -rf -- "$WORK"
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+if [[ "$1" == close ]]; then
+  close_window
+  exit
+fi
+[[ -f "$IDENTITY" && ! -L "$IDENTITY" ]]
+exec 8>"$HOME/.mobility-sts-window.lock"
+flock -n 8
+bash "$ROOT/google-writer-wif-verify.sh" "$IDENTITY" --verify-jwks
+read_number
+read_policy
+# Plan checks an empty direct policy with an etag. Never print identities.
+CUTOFF="$(( $(date +%s) + 600 ))"
+UTC="$(date -u -d "@$CUTOFF" +%Y-%m-%dT%H:%M:%SZ)"
+python3 "$ROOT/cloud_account_policy.py" plan "$IDENTITY" "$NUMBER" "$WORK/current.json" "$UTC" > "$WORK/grant.json"
+echo ACCOUNT_EXACT_SUBJECT_CONDITIONAL_POLICY_PLAN_OK
+echo "WRITER_PROJECT_NUMBER=$NUMBER"
+if [[ "$1" == plan ]]; then
+  echo CLOUD_ACCOUNT_WINDOW_PLAN_OK
+  echo NO_CLOUD_CHANGES
+  exit
+fi
+[[ -t 0 && -t 1 ]]
+# Re-confirm this scope at execution time; not a substitute for reviewed evidence.
+read -r -p "Type ACCOUNT-ONLY to confirm fresh IAM and workbook review: " consent
+[[ "$consent" == ACCOUNT-ONLY ]]
+# Re-read baseline after confirmation, and start a fresh fixed cutoff.
+bash "$ROOT/google-writer-wif-verify.sh" "$IDENTITY" --verify-jwks
+read_policy
+CUTOFF="$(( $(date +%s) + 600 ))"
+UTC="$(date -u -d "@$CUTOFF" +%Y-%m-%dT%H:%M:%SZ)"
+python3 "$ROOT/cloud_account_policy.py" plan "$IDENTITY" "$NUMBER" "$WORK/current.json" "$UTC" > "$WORK/grant.json"
+CONDITION="$(python3 "$ROOT/cloud_sts_condition.py" bounded "$IDENTITY" "$CUTOFF")"
+armed=1
+# Install the expiring exact-subject binding while the account and provider
+# are disabled. Etag prevents replacing a concurrently changed policy.
+set_policy "$WORK/grant.json"
+read_policy
+python3 "$ROOT/cloud_account_policy.py" verify "$IDENTITY" "$NUMBER" "$WORK/current.json" "$UTC"
+[[ "$(date +%s)" -lt "$(( CUTOFF - 360 ))" ]]
+gcloud iam service-accounts enable "$SA" --project="$PROJECT" --quiet >/dev/null
+gcloud iam service-accounts describe "$SA" --project="$PROJECT" --format=json |
+  python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["email"]==sys.argv[1] and p.get("disabled",False) is False; print("WRITER_ACCOUNT_TEMPORARILY_ENABLED")' "$SA"
+gcloud "${PROVIDER[@]}" update-oidc private-oidc "${FLAGS[@]}" --no-disabled --attribute-condition="$CONDITION" --quiet >/dev/null
+read_provider | python3 "$ROOT/cloud_sts_condition.py" open "$IDENTITY" "$CUTOFF" "$NUMBER"
+[[ "$(date +%s)" -lt "$(( CUTOFF - 360 ))" ]]
+echo CLOUD_ACCOUNT_WINDOW_OPEN
+echo "Run the prepared account-only OVH command once; press Enter to close."
+if ! read -r -t 180 _; then echo CLOUD_ACCOUNT_WINDOW_READ_ENDED; fi
+exit 0

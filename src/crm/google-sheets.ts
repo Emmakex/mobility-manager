@@ -154,7 +154,11 @@ export class GoogleSheetsReader implements CrmReader {
     const url=clientGridReadUrl(this.config.workbookId);
     const raw=await this.get("",url.searchParams);
     try{return validateClientGrid(raw,this.config.workbookId,new Date().toISOString());}
-    catch{throw new CrmReadError("CLIENT_GRID_VALIDATION_FAILED");}
+    catch(e){
+      // Only fixed validator codes; never propagate Zod issues, values or provider bodies.
+      const codes=new Set(["CLIENT_GRID_RESPONSE","CLIENT_WORKBOOK_MISMATCH","CLIENT_GRID_VALIDATION","CLIENT_GRID_EFFECTIVE_MISMATCH","CLIENT_GRID_FORMULA","CLIENT_GRID_HEADER","CLIENT_GRID_SCHEMA","CLIENT_GRID_CAPACITY","CLIENT_GRID_DUPLICATE_ID"]);
+      throw new CrmReadError(e instanceof Error&&codes.has(e.message)?e.message:"CLIENT_GRID_VALIDATION_FAILED");
+    }
   }
   // Internal planning snapshot only; no new public tool or fields.
   async clientOperationSnapshot(){const s=await this.snapshot();return {source:"google-sheets" as const,asOf:s.asOf,rows:s.customers};}

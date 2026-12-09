@@ -6,7 +6,7 @@ import {CrmReadError} from "../src/crm/reader.ts";
 import {privateWriterIssuerSubject} from "../src/auth/private-writer-issuer.ts";
 import {assertDisabledWriter} from "../src/auth/writer-denial.ts";
 import {writerStsProbe} from "../src/auth/writer-sts-probe.ts";
-import {writerServiceAccountProbe} from "../src/auth/google-writer-federation.ts";
+import {writerServiceAccountProbe,isSafeWriterIamFailure} from "../src/auth/google-writer-federation.ts";
 import {pinnedStsFetch,pinnedWriterProbeFetch} from "../src/auth/pinned-sts-transport.ts";
 
 async function requireUnreadable(path:string){
@@ -72,6 +72,6 @@ try{
  console.log("NO_CRM_WRITES");
 }catch(e){
  const allowed=["WRITER_CREDENTIAL_LOAD_FAILED","WRITER_RUNTIME_INVALID","WRITER_ISOLATION_INCONCLUSIVE","WRITER_FOREIGN_CREDENTIAL_READABLE","WRITER_DENIAL_INCONCLUSIVE","WRITER_UNEXPECTED_ASSERTION","WRITER_STS_PROBE_FAILED","WRITER_STS_SUBJECT_UNAVAILABLE","WRITER_STS_SUBJECT_INVALID","WRITER_STS_AUDIENCE_INVALID","STS_IP_INVALID","WRITER_CONFIG_INVALID","WRITER_PROBE_ACCOUNT_INVALID","WRITER_STS_FAILED","WRITER_IAM_FAILED","WRITER_SUBJECT_UNAVAILABLE","WRITER_SUBJECT_INVALID"];
- const code=e instanceof Error&&allowed.includes(e.message)?e.message:"WRITER_PROBE_FAILED";
+ const code=e instanceof Error&&(allowed.includes(e.message)||isSafeWriterIamFailure(e.message))?e.message:"WRITER_PROBE_FAILED";
  console.error(code);process.exitCode=1;
 }

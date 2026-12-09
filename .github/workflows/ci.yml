@@ -41,8 +41,8 @@ jobs:
       - name: Exercise private entry with real Caddy 2.11.7
         run: python3 test/private_only_caddy_http.py
       - run: python3 test/mobility_edge_logging_test.py
-      - run: bash -n scripts/google-writer-wif-provision.sh && bash -n scripts/google-writer-wif-verify.sh && bash -n scripts/check-disabled-writer-runtime.sh && python3 test/writer_cloud_provision_test.py
-      - run: python3 -m py_compile scripts/provision-private-writer-client.py scripts/writer_client_config.py scripts/inspect-private-writer-client.py scripts/recover-private-writer-client.py scripts/check-closed-access.py scripts/check-local-writer-pilot.py && python3 test/writer_client_config_test.py
+      - run: bash -n scripts/google-writer-wif-provision.sh && bash -n scripts/google-writer-wif-verify.sh && bash -n scripts/check-disabled-writer-runtime.sh && bash -n scripts/run-local-writer-pilot.sh && bash -n scripts/local-writer-pilot-rollback.sh && python3 test/writer_cloud_provision_test.py
+      - run: python3 -m py_compile scripts/provision-private-writer-client.py scripts/writer_client_config.py scripts/inspect-private-writer-client.py scripts/recover-private-writer-client.py scripts/check-closed-access.py scripts/check-local-writer-pilot.py scripts/local-writer-pilot-control.py && python3 test/writer_client_config_test.py
       - run: npm run typecheck
       - run: npm test
       - run: node --test test/private-db-port.test.mjs

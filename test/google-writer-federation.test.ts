@@ -73,3 +73,16 @@ test("service account probe refuses token lifetime beyond pilot limit",async()=>
  await assert.rejects(probe(),/WRITER_IAM_FAILED/);
  assert.equal(calls,2);
 });
+
+test("pinned account transport rejects unapproved endpoint and IAM before STS",async()=>{
+ const {pinnedWriterProbeFetch}=await import("../src/auth/pinned-sts-transport.ts");
+ const fetcher=pinnedWriterProbeFetch("192.0.2.1","192.0.2.2");
+ const iamUrl="https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/"+encodeURIComponent("mobility-crm-writer@kairoseth-mobility-manager.iam.gserviceaccount.com")+":generateAccessToken";
+ await assert.rejects(fetcher(iamUrl,{method:"POST"}),/WRITER_PROBE_REQUEST_ORDER_INVALID/);
+ await assert.rejects(fetcher("https://sheets.googleapis.com/v4/spreadsheets/fixture",{method:"POST"}),/WRITER_PROBE_REQUEST_ORDER_INVALID/);
+ // STS guard rejects before opening sockets; the attempted stage cannot be repeated.
+ await assert.rejects(fetcher("https://sts.googleapis.com/v1/token",{method:"POST",redirect:"error",body:"{}",headers:{Authorization:"Bearer fixture"}}),/STS_REQUEST_INVALID/);
+ await assert.rejects(fetcher("https://sts.googleapis.com/v1/token",{method:"POST"}),/WRITER_PROBE_REQUEST_ORDER_INVALID/);
+ await assert.rejects(fetcher(iamUrl,{method:"POST",redirect:"error",headers:{Authorization:"Bearer synthetic-federated-token"},body:JSON.stringify({scope:["https://www.googleapis.com/auth/spreadsheets"],lifetime:"300s"})}),/IAM_SCOPE_INVALID/);
+ await assert.rejects(fetcher(iamUrl,{method:"POST"}),/WRITER_PROBE_REQUEST_ORDER_INVALID/);
+});

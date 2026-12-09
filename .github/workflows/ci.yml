@@ -44,6 +44,7 @@ jobs:
       - run: python3 test/connection_resource_projection_test.py
       - run: python3 test/proxy_public_projection_test.py
       - run: python3 scripts/check-disposable-unix-bridge.py
+      - run: python3 scripts/check-activated-web-fixture.py
       - run: bash -n scripts/install-private-proxy.sh && python3 -m py_compile scripts/check-private-proxy.py
       - run: node --experimental-strip-types scripts/check-fixed-connection-listener.ts
       - run: bash -n scripts/install-private-connection-gateway.sh && python3 -m py_compile scripts/check-private-gateway.py

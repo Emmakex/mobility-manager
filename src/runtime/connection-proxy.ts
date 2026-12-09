@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Private loopback proxy candidate. No credential storage, no public bind.
+import {fstatSync} from "node:fs";
 import {createServer,request as httpRequest,type IncomingMessage,type IncomingHttpHeaders,type ServerResponse} from "node:http";
 import {request as httpsRequest} from "node:https";
 import {X509Certificate} from "node:crypto";
@@ -64,6 +65,8 @@ async function readBody(req:IncomingMessage){
 }
 async function startPrivateProxy(config:Config,dispatch:Dispatch,listen:0|18086|Readonly<{fd:3}|{path:string}>){
   if(!validCallback(config.callback))throw Error("INVALID_CALLBACK");
+  const inherited=typeof listen!=="number"&&"fd" in listen;
+  if(inherited&&!fstatSync(3).isSocket())throw Error("INVALID_SOCKET_FD");
   const callback=config.callback;
   let active=0;
   const server=createServer({requestTimeout:10000,maxHeaderSize:16384},(req,res)=>{
@@ -110,8 +113,8 @@ async function startPrivateProxy(config:Config,dispatch:Dispatch,listen:0|18086|
   server.headersTimeout=5000;
   // Fixed candidate port or ephemeral lab, always bound to host loopback.
   await new Promise<void>((ok,fail)=>{server.once("error",fail);const ready=()=>{server.off("error",fail);ok();};if(typeof listen==="number")server.listen(listen,"127.0.0.1",ready);else server.listen(listen,ready);});
-  const address=server.address();if(!address||(typeof listen==="number"?typeof address==="string":typeof address!=="string")){server.close();throw Error("BIND_FAILED");}
-  return {port:typeof address==="string"?0:address.port,close:async()=>{const closing=new Promise<void>((ok,fail)=>server.close(e=>e?fail(e):ok()));server.closeAllConnections();await closing;}};
+  const address=server.address();if(inherited?(address!==null&&typeof address!=="string"):(!address||(typeof listen==="number"?typeof address==="string":typeof address!=="string"))){server.close();throw Error("BIND_FAILED");}
+  return {port:!address||typeof address==="string"?0:address.port,close:async()=>{const closing=new Promise<void>((ok,fail)=>server.close(e=>e?fail(e):ok()));server.closeAllConnections();await closing;}};
 }
 
 export function startConnectionProxy(config:Config,dispatch:Dispatch=forward){

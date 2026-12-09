@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 """Read-only local HTTP checks of the permanent proxy with the owner disabled."""
-import http.client,json,sys
+import http.client,json,sys,socket
 HOST="mobility.kairoseth.com"
 ORIGIN="https://"+HOST
 REALM="/realms/mobility-connection"
@@ -9,8 +9,14 @@ MCP_META="/.well-known/oauth-protected-resource/mcp"
 AS_META="/.well-known/oauth-authorization-server"+REALM
 def require(v):
     if not v:raise ValueError("CHECK_FAILED")
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def connect(self):
+        self.sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect("/run/mobility-connection-proxy.sock")
+
 def call(path,post=False,token=False,host=HOST):
-    conn=http.client.HTTPConnection("127.0.0.1",18086,timeout=10)
+    conn=UnixHTTPConnection(HOST,timeout=10) if sys.argv[1:]==["--unix"] else http.client.HTTPConnection("127.0.0.1",18086,timeout=10)
     headers={"Host":host,"Accept":"application/json, text/event-stream"}
     body=None
     if post:
@@ -37,7 +43,9 @@ def main():
     require(call(AS_META,host="127.0.0.1:18086")[0]==403)
     print("MOBILITY_PRIVATE_PROXY_NEGATIVE_CHECKS_OK")
 if __name__=="__main__":
-    try:main()
+    try:
+        require(sys.argv[1:] in ([],["--unix"]))
+        main()
     except Exception:
         print("MOBILITY_PRIVATE_PROXY_CHECK_FAILED",file=sys.stderr)
         sys.exit(1)

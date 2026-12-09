@@ -12,6 +12,11 @@ const audiencePattern=/^\/\/iam\.googleapis\.com\/projects\/[0-9]{6,20}\/locatio
 const accountPattern=/^mobility-crm-writer@[a-z][a-z0-9-]{4,29}\.iam\.gserviceaccount\.com$/;
 const sts=z.object({access_token:z.string().regex(TOKEN),issued_token_type:z.literal(ACCESS),token_type:z.string().regex(/^Bearer$/i),expires_in:z.number().int().min(60).max(3600)});
 const iam=z.object({accessToken:z.string().regex(TOKEN),expireTime:z.string().datetime({offset:true})});
+const IAM_DETAILS=new Set(["IAM_REQUEST_INVALID","IAM_SCOPE_INVALID","IAM_TRANSPORT_FAILED","IAM_RESPONSE_TOO_LARGE","IAM_RESPONSE_FAILED","IAM_HTTP_OTHER",...([400,401,403,404,408,409,429,500,502,503,504].map(n=>"IAM_HTTP_"+n)),"IAM_RESPONSE_INVALID","IAM_RESPONSE_SCHEMA_INVALID","IAM_CLOCK_INVALID","IAM_EXPIRY_INVALID","IAM_LIFETIME_OUT_OF_RANGE"]);
+export function safeWriterIamFailure(e:unknown):string{
+ const code=e instanceof Error?e.message:"";
+ return "WRITER_IAM_FAILED:"+(IAM_DETAILS.has(code)?code:"IAM_UNCLASSIFIED");
+}
 type Options={audience:string;serviceAccount:string;subject:()=>Promise<string>;fetcher?:typeof fetch;now?:()=>number};
 async function json(response:Response,stage:string):Promise<unknown>{
  if(!response.ok||!response.body){await response.body?.cancel().catch(()=>{});throw Error(stage);}
@@ -38,13 +43,16 @@ function writerExchange(o:Options,scope:typeof SCOPE|typeof PROBE_SCOPE,lifetime
    const p=sts.safeParse(await json(r,"WRITER_STS_FAILED"));if(!p.success)throw Error("WRITER_STS_FAILED");intermediate=p.data.access_token;
   }catch{throw Error("WRITER_STS_FAILED");}
   try{
-   const started=now();if(!Number.isSafeInteger(started)||started<=0)throw Error("WRITER_CLOCK_INVALID");
+   const started=now();if(!Number.isSafeInteger(started)||started<=0)throw Error("IAM_CLOCK_INVALID");
    const r=await fetcher(IAM+encodeURIComponent(serviceAccount)+":generateAccessToken",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json",Authorization:"Bearer "+intermediate},body:JSON.stringify({scope:[scope],lifetime:lifetime+"s"}),redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)});
-   const p=iam.safeParse(await json(r,"WRITER_IAM_FAILED"));if(!p.success)throw Error("WRITER_IAM_FAILED");
+   if(!r.ok){const status=r.status;await r.body?.cancel().catch(()=>{});throw Error(IAM_DETAILS.has("IAM_HTTP_"+status)?"IAM_HTTP_"+status:"IAM_HTTP_OTHER");}
+   const p=iam.safeParse(await json(r,"IAM_RESPONSE_INVALID"));if(!p.success)throw Error("IAM_RESPONSE_SCHEMA_INVALID");
    const current=now(),expiry=Date.parse(p.data.expireTime);
-   if(!Number.isSafeInteger(current)||current<started||!Number.isFinite(expiry)||expiry<=current+60000||expiry>started+lifetime*1000+30000)throw Error("WRITER_IAM_FAILED");
+   if(!Number.isSafeInteger(current)||current<started)throw Error("IAM_CLOCK_INVALID");
+   if(!Number.isFinite(expiry))throw Error("IAM_EXPIRY_INVALID");
+   if(expiry<=current+60000||expiry>started+lifetime*1000+30000)throw Error("IAM_LIFETIME_OUT_OF_RANGE");
    return {token:p.data.accessToken,expiresInSeconds:Math.floor((expiry-current)/1000)};
-  }catch{throw Error("WRITER_IAM_FAILED");}
+  }catch(e){throw Error(safeWriterIamFailure(e));}
  };
 }
 

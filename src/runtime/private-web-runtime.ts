@@ -34,11 +34,12 @@ async function loadCa(){
 }
 async function main(){
  if(process.argv.length!==2||typeof process.getuid!=="function"||process.getuid()===0)throw Error("INVALID_WEB_RUNTIME");
+ if(process.env.LISTEN_PID!==String(process.pid)||process.env.LISTEN_FDS!=="1")throw Error("PRIVATE_WEB_SOCKET_REQUIRED");
  await rootDirectory("/etc");await rootDirectory(BASE);
  const {clientSecret,policy}=parseWebRuntimeConfig(await readPrivateFile(BASE+"/web.json",32768));
  await loadCa();
  const sessions=new WebSessions(policy,createPrivateWebProvider({clientSecret,loadCa}));
- const app=await startPrivateWebLab({policy,sessions,reader:createSocketReader(),port:18087});
+ const app=await startPrivateWebLab({policy,sessions,reader:createSocketReader(),socket:{fd:3}});
  let closing=false;
  const close=()=>{if(closing)return;closing=true;void app.close().catch(()=>{process.exitCode=1;});};
  process.once("SIGTERM",close);process.once("SIGINT",close);

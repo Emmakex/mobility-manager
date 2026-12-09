@@ -1,0 +1,13 @@
+# Candidate: install only through a coordinated reviewed migration.
+[Unit]
+Description=Mobility protected HTTP socket
+[Socket]
+ListenStream=/run/mobility-private-web.sock
+SocketUser=root
+SocketGroup=mobility-proxy
+SocketMode=0660
+RemoveOnStop=yes
+Backlog=32
+Service=mobility-private-web.service
+[Install]
+WantedBy=sockets.target

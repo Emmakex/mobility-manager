@@ -19,12 +19,13 @@ function send(res:ServerResponse,status:number,body:string,headers:Record<string
  res.writeHead(status,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer","x-content-type-options":"nosniff","x-frame-options":"DENY","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers});
  res.end(body);
 }
-type Options={policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;onDiagnostic?:(category:string)=>void};
+type Options={policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;socket?:Readonly<{fd:3}|{path:string}>;onDiagnostic?:(category:string)=>void};
 export async function startPrivateWebLab(o:Options){
+ if(o.socket&&o.port!==undefined)throw Error("INVALID_LISTENER");
  const now=o.now??Date.now;
  let active=0;
  const server=createServer({requestTimeout:10000,maxHeaderSize:8192},(req,res)=>{
-   if(req.socket.remoteAddress!=="127.0.0.1"||req.headers.host!==HOST||req.headers.authorization!==undefined||req.headers["transfer-encoding"]!==undefined||Number(req.headers["content-length"]??0)!==0){send(res,403,page("Acceso denegado",""));return;}
+   if((o.socket?req.socket.remoteAddress!==undefined:req.socket.remoteAddress!=="127.0.0.1")||req.headers.host!==HOST||req.headers.authorization!==undefined||req.headers["transfer-encoding"]!==undefined||Number(req.headers["content-length"]??0)!==0){send(res,403,page("Acceso denegado",""));return;}
    if(active>=8){send(res,503,page("Servicio ocupado",""));return;}
    active++;
    void(async()=>{
@@ -100,7 +101,7 @@ export async function startPrivateWebLab(o:Options){
    })();
  });
  server.headersTimeout=5000;
- await new Promise<void>((ok,fail)=>{server.once("error",fail);server.listen(o.port??0,"127.0.0.1",()=>{server.off("error",fail);ok();});});
- const a=server.address();if(!a||typeof a==="string")throw Error("LAB_BIND_FAILED");
- return {url:"http://127.0.0.1:"+a.port,close:()=>new Promise<void>((ok,fail)=>{server.close(e=>e?fail(e):ok());server.closeAllConnections();})};
+ await new Promise<void>((ok,fail)=>{server.once("error",fail);const ready=()=>{server.off("error",fail);ok();};if(o.socket)server.listen(o.socket,ready);else server.listen(o.port??0,"127.0.0.1",ready);});
+ const a=server.address();if(!a||(o.socket?typeof a!=="string":typeof a==="string")){server.close();throw Error("LAB_BIND_FAILED");}
+ return {url:typeof a==="string"?"":"http://127.0.0.1:"+a.port,close:()=>new Promise<void>((ok,fail)=>{server.close(e=>e?fail(e):ok());server.closeAllConnections();})};
 }

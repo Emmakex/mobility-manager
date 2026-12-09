@@ -1,15 +1,30 @@
 #!/usr/bin/env bash
-# Owner-operated default denial or explicit issuer-only probe; no identity activation.
+# Owner-operated default denial, issuer-only or explicit STS-only probe; no activation.
 set -Eeuo pipefail
 set +x
 umask 077
-[[ "$#" == 0 || ( "$#" == 1 && "$1" == --issuer-only ) ]]
+[[ "$#" == 0 || ( "$#" == 1 && "$1" == --issuer-only ) || ( "$#" == 2 && "$1" == --sts-only && "$2" =~ ^[0-9]{6,20}$ ) ]]
 [[ "$(id -un)" == ubuntu && "$(hostname -s)" == kairoseth-devops-01 && "${GITHUB_ACTIONS:-}" != true ]]
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NODE=/opt/mobility-runtime/node/bin/node
 ISSUER="$HOME/.mobility-identity-staging"
 WRITER="$HOME/.mobility-writer-staging"
 UNIT=mobility-writer-denial.service
+NET=(-p IPAddressDeny=any -p IPAddressAllow=127.0.0.1/32)
+ARGS=("$@")
+if [[ "${1:-}" == --sts-only ]]; then
+  # Resolve outside the isolated runtime, restrict to a single public IPv4.
+  IP="$(python3 - <<'PY'
+import socket,ipaddress
+addresses=sorted({x[4][0] for x in socket.getaddrinfo("sts.googleapis.com",443,socket.AF_INET,socket.SOCK_STREAM)})
+valid=[a for a in addresses if ipaddress.ip_address(a).is_global and not ipaddress.ip_address(a).is_multicast]
+if not valid: raise SystemExit("STS_PUBLIC_IPV4_UNAVAILABLE")
+print(valid[0])
+PY
+)"
+  NET+=(-p "IPAddressAllow=$IP/32")
+  ARGS+=("$IP")
+fi
 [[ "$("$NODE" --version)" == v22.16.0 && -d "$ROOT/node_modules" ]]
 for d in "$ISSUER" "$WRITER"; do
   [[ -d "$d" && ! -L "$d" && "$(stat -c '%u:%a' "$d")" == "$(id -u):700" ]]
@@ -52,12 +67,12 @@ sudo systemd-run --unit="$UNIT" --wait --pipe --collect \
   -p ProtectKernelTunables=true -p ProtectKernelModules=true \
   -p ProtectControlGroups=true -p RestrictSUIDSGID=true \
   -p 'RestrictAddressFamilies=AF_UNIX AF_INET' \
-  -p IPAddressDeny=any -p IPAddressAllow=127.0.0.1/32 \
+  "${NET[@]}" \
   -p CapabilityBoundingSet= -p AmbientCapabilities= \
   -p 'UnsetEnvironment=NODE_OPTIONS NODE_PATH' \
   -p LimitCORE=0 -p UMask=0077 -p MemoryMax=384M \
   -p TasksMax=64 -p RuntimeMaxSec=45 -p Restart=no \
-  "$NODE" --experimental-strip-types "$STAGE/scripts/check-disabled-writer.ts" "$@"
+  "$NODE" --experimental-strip-types "$STAGE/scripts/check-disabled-writer.ts" "${ARGS[@]}"
 for name in mobility-crm-health.service mobility-connection-gateway.service mobility-connection-proxy.service; do
   systemctl is-active --quiet "$name"
   echo "$name: OK"

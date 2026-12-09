@@ -2,6 +2,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {HEADERS,MAX_GRID_ROWS,RECORD_CAPACITY} from "../src/crm/schema.ts";
+import {GoogleSheetsReader} from "../src/crm/google-sheets.ts";
 import {clientGridReadUrl,validateClientGrid} from "../src/crm/client-grid-validation.ts";
 const ID="synthetic-workbook",AT="2026-12-09T12:00:00.000Z";
 type Cell=Record<string,unknown>;
@@ -57,4 +58,28 @@ test("rejects formulas, error values and inconsistent effective values",()=>{
 test("rejects unexpected nonempty cells beyond writable record capacity",()=>{
  const x=fixture();rows(x).push({values:[value("unexpected")]});
  assert.throws(()=>validateClientGrid(x,ID,AT),/CLIENT_GRID_CAPACITY/);
+});
+
+test("internal grid reader uses one authenticated bounded GET with no fallback",async()=>{
+ const id="synthetic-workbook-identifier";
+ const x=fixture();x.spreadsheetId=id;
+ let calls=0;
+ const reader=new GoogleSheetsReader({workbookId:id,token:async()=>"synthetic-read-only-token",fetcher:async(input,init)=>{
+  calls++;
+  assert.equal(String(input),clientGridReadUrl(id).href);
+  assert.equal(init?.method,"GET");
+  assert.equal(init?.redirect,"error");
+  assert.equal(new Headers(init?.headers).get("authorization"),"Bearer synthetic-read-only-token");
+  return new Response(JSON.stringify(x));
+ }});
+ assert.equal((await reader.validatedClientGrid()).rows.length,MAX_GRID_ROWS);
+ assert.equal(calls,1);
+});
+test("internal grid reader redacts schema failure and does not retry",async()=>{
+ let calls=0;
+ const reader=new GoogleSheetsReader({workbookId:"synthetic-workbook-identifier",token:async()=>"synthetic-read-only-token",fetcher:async()=>{
+  calls++;return new Response(JSON.stringify({private:"do not print"}));
+ }});
+ await assert.rejects(reader.validatedClientGrid(),(e:unknown)=>e instanceof Error&&"code" in e&&e.code==="CLIENT_GRID_VALIDATION_FAILED");
+ assert.equal(calls,1);
 });

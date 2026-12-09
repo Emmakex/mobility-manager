@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // Presentation only: never import the synthetic demo data into private views.
-import type {WebModule,WebRole} from "../auth/web-access.ts";
+import type {WebModule,WebRole,WebMembershipView} from "../auth/web-access.ts";
 export const labels:Record<WebModule,string>={dashboard:"Dashboard",clients:"Clientes",opportunities:"Oportunidades",inventory:"Inventario",finance:"Finanzas",users:"Usuarios"};
 const roles:Record<WebRole,string>={owner:"Propietario",admin:"Administrador",commercial:"Comercial",operator:"Operaciones",driver:"Conductor",accounting:"Contabilidad",reader:"Consulta"};
 const groups:ReadonlyArray<{title:string;items:readonly WebModule[]}>= [
@@ -108,4 +108,13 @@ export function table(headers:string[],rows:unknown[][],caption="Registros del C
 export function source(asOf:string){
  const date=new Intl.DateTimeFormat("es-ES",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Madrid"}).format(new Date(asOf));
  return '<p class="source" role="status">Google Sheets · Actualizado '+escape(date)+' (Madrid) · Solo lectura</p>';
+}
+
+export function membershipDirectory(members:readonly WebMembershipView[]){
+ const enabled=members.filter(m=>m.enabled).length;
+ return '<p class="source" role="status">Política de acceso del espacio privado · Solo lectura</p>'+
+ '<div class="metrics">'+metric("Cuentas configuradas",members.length,"Miembros del espacio empresarial")+metric("Habilitadas",enabled,"Según la política de acceso")+metric("Deshabilitadas",members.length-enabled,"Sin acceso al espacio")+'</div>'+
+ '<section aria-labelledby="membership-title"><h2 id="membership-title">Directorio de usuarios</h2>'+
+ table(["Cuenta","Referencia de identidad","Rol","Estado configurado","Módulos permitidos"],members.map(m=>[m.self?"Tu cuenta":"Cuenta configurada",m.subject,roles[m.role],m.enabled?"Habilitada":"Deshabilitada",m.modules.map(v=>labels[v]).join(", ")||"Ninguno"]),"Miembros autorizados del espacio")+'</section>'+
+ '<section class="notice"><h2>Gestión de acceso</h2><p>El directorio muestra la política configurada en Mobility Manager, no el estado de las cuentas o sesiones en Keycloak. Una cuenta habilitada también necesita autenticarse correctamente.</p><p>La creación, edición, asignación de roles y desactivación de cuentas todavía no están disponibles.</p></section>';
 }

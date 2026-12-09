@@ -6,7 +6,7 @@ import {WebSessions} from "../auth/web-sessions.ts";
 import type {CrmReader} from "../crm/reader.ts";
 import {parseDashboard} from "../crm/dashboard-ipc.ts";
 import {parseRecordPage} from "../crm/record-ipc.ts";
-import {page,table,metric,source,labels,escape} from "../ui/private-workspace.ts";
+import {page,table,metric,source,labels,escape,membershipDirectory} from "../ui/private-workspace.ts";
 const HOST=new URL(WEB_ORIGIN).host,LOGIN="__Host-mobility-login",SESSION="__Host-mobility-session";
 const euros=(v:number|null)=>v===null?"—":new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(v/100);
 const cookie=(key:string,value:string,age:number,lax=false)=>key+"="+value+"; Path=/; Secure; HttpOnly; SameSite="+(lax?"Lax":"Strict")+"; Max-Age="+age;
@@ -67,7 +67,10 @@ export async function startPrivateWebLab(o:Options){
        const m=path.slice(5) as WebModule;
        if(!WEB_MODULES.includes(m)||!o.policy.permits(p,m,now())){send(res,403,page("Sin permiso","",navigation),pageHeaders);return;}
        if(m==="users"){
-         send(res,200,page("Usuarios",'<section class="notice"><h2>Administración de cuentas</h2><p>Próximamente: gestión de usuarios y roles. Actualmente no se permite crear o modificar cuentas.</p></section>',{...navigation,current:m}),pageHeaders);return;
+         const members=o.policy.membershipDirectory(p,now());
+         const current=await o.sessions.principal(token);
+         if(!current||current.subject!==p.subject||!o.policy.permits(current,"users",now())){send(res,403,page("Acceso caducado",""));return;}
+         send(res,200,page("Usuarios",membershipDirectory(members),{...navigation,current:m}),pageHeaders);return;
        }
        let body:string,asOf:string;
        if(m==="dashboard"||m==="finance"){

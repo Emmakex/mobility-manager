@@ -24,6 +24,10 @@ jobs:
         run: |
           bash -n scripts/upgrade-private-web.sh
           sed -n "/<<\x27ROOT_APPLY\x27$/,/^ROOT_APPLY$/{ /<<\x27ROOT_APPLY\x27$/d; /^ROOT_APPLY$/d; p; }" scripts/upgrade-private-web.sh | bash -n
+      - name: Validate membership directory upgrade
+        run: |
+          bash -n scripts/upgrade-membership-directory.sh
+          sed -n "/<<\x27ROOT_APPLY\x27$/,/^ROOT_APPLY$/{ /<<\x27ROOT_APPLY\x27$/d; /^ROOT_APPLY$/d; p; }" scripts/upgrade-membership-directory.sh | bash -n
       - name: Validate private-only entry and operator script
         run: |
           bash -n scripts/retire-public-demo.sh

@@ -77,7 +77,29 @@ test("private HTTP surface denies anonymous and unauthorized access; owner/comme
    assert.equal((await call("/app/clients",staff)).status,401);
    tokenSubject=owner;const admin=await login();
    const ownerHome=await call("/app",admin);assert.equal(ownerHome.status,303);assert.equal(ownerHome.headers.location,"/app/dashboard");
-   assert.equal((await call("/app/users",admin)).status,200);
+   const users=await call("/app/users",admin);
+   assert.equal(users.status,200);assert.equal(users.headers["cache-control"],"no-store");assert.match(users.body,/Directorio de usuarios/);assert.match(users.body,/Tu cuenta/);assert.match(users.body,/Estado configurado/);assert.match(users.body,/Deshabilitada/);assert.match(users.body,/no el estado de las cuentas o sesiones en Keycloak/);
+   for(const subject of [owner,commercial,reader,disabled])assert.ok(users.body.includes(subject));
+   assert.doesNotMatch(users.body,/fixture-token|Google Sheets/);
+   assert.equal((await call("/app/users",admin,"POST",WEB_ORIGIN)).status,404);
+   const denied=await call("/app/users");assert.equal(denied.status,401);assert.ok(!denied.body.includes(owner));
+   tokenSubject=commercial;const another=await login();const deniedStaff=await call("/app/users",another);assert.equal(deniedStaff.status,403);assert.ok(!deniedStaff.body.includes(owner));
+   tokenSubject=owner;
    const dashboard=await call("/app/dashboard",admin);assert.equal(dashboard.status,200);assert.match(dashboard.body,/Indicadores de actividad/);assert.match(dashboard.body,/Áreas de negocio/);assert.match(dashboard.body,/Google Sheets/);assert.doesNotMatch(dashboard.body,/Solo lectura \(laboratorio\)/);assert.equal((await call("/app/finance",admin)).status,200);
  }finally{await app.close();}
+});
+
+test("membership directory is owner-only, immutable and projects configured effective access",()=>{
+ const p=new WebAccessPolicy(config),own=p.authorize(claims(owner),now)!;
+ const members=p.membershipDirectory(own,now);
+ assert.equal(members.length,4);assert.equal(members[0].subject,owner);assert.equal(members[0].self,true);
+ assert.deepEqual(members.find(m=>m.subject===commercial)?.modules,["clients","opportunities"]);
+ assert.deepEqual(members.find(m=>m.subject===disabled)?.modules,[]);
+ assert.equal(members.find(m=>m.subject===disabled)?.enabled,false);
+ assert.ok(Object.isFrozen(members)&&members.every(m=>Object.isFrozen(m)&&Object.isFrozen(m.modules)));
+ const staff=p.authorize(claims(commercial),now)!;
+ assert.throws(()=>p.membershipDirectory(staff,now));
+ assert.throws(()=>p.membershipDirectory({...staff,role:"owner"},now));
+ assert.throws(()=>p.membershipDirectory(own,own.expiresAt));
+ assert.throws(()=>p.membershipDirectory({...own,workspaceId:"other"} as unknown as typeof own,now));
 });

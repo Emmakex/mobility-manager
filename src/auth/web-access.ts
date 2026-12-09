@@ -18,6 +18,7 @@ const subject=z.string().uuid();
 const membership=z.object({subject,role,enabled:z.boolean()}).strict();
 const config=z.object({workspaceId:z.literal("mobility-owner"),ownerSubject:subject,members:z.array(membership).min(1).max(100)}).strict();
 export type WebPrincipal=Readonly<{subject:string;workspaceId:"mobility-owner";role:WebRole;expiresAt:number}>;
+export type WebMembershipView=Readonly<{subject:string;role:WebRole;enabled:boolean;self:boolean;modules:readonly WebModule[]}>;
 export class WebAccessPolicy{
  #owner:string;#members=new Map<string,z.infer<typeof membership>>();
  constructor(input:unknown){
@@ -44,4 +45,13 @@ export class WebAccessPolicy{
    return p.workspaceId==="mobility-owner"&&p.expiresAt>now&&m?.enabled===true&&m.role===p.role&&roles[m.role].includes(module);
  }
  modules(p:WebPrincipal,now=Date.now()){return WEB_MODULES.filter(m=>this.permits(p,m,now));}
+ // Owner-only projection of configured membership, not a live Keycloak user directory.
+ // No credentials, claims, names, email, sessions or provider administration.
+ membershipDirectory(p:WebPrincipal,now=Date.now()):readonly WebMembershipView[]{
+   if(!this.permits(p,"users",now)||p.role!=="owner"||p.subject!==this.#owner)throw Error("MEMBERSHIP_DIRECTORY_DENIED");
+   return Object.freeze([...this.#members.values()].sort((a,b)=>a.subject===this.#owner?-1:b.subject===this.#owner?1:a.subject.localeCompare(b.subject)).map(m=>Object.freeze({
+     subject:m.subject,role:m.role,enabled:m.enabled,self:m.subject===p.subject,
+     modules:Object.freeze(m.enabled?WEB_MODULES.filter(v=>roles[m.role].includes(v)):[])
+   })));
+ }
 }

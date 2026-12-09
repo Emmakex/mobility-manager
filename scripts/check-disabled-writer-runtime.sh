@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Owner-operated denial-only probe. No persistent unit, account, Google or CRM access.
+# Owner-operated default denial or explicit issuer-only probe; no identity activation.
 set -Eeuo pipefail
 set +x
 umask 077
-[[ "$#" == 0 && "$(id -un)" == ubuntu && "$(hostname -s)" == kairoseth-devops-01 && "${GITHUB_ACTIONS:-}" != true ]]
+[[ "$#" == 0 || ( "$#" == 1 && "$1" == --issuer-only ) ]]
+[[ "$(id -un)" == ubuntu && "$(hostname -s)" == kairoseth-devops-01 && "${GITHUB_ACTIONS:-}" != true ]]
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NODE=/opt/mobility-runtime/node/bin/node
 ISSUER="$HOME/.mobility-identity-staging"
@@ -39,7 +40,7 @@ trap cleanup EXIT
 sudo cp -a "$ROOT/src" "$ROOT/scripts" "$ROOT/node_modules" "$ROOT/package.json" "$STAGE/"
 sudo chown -hR root:root "$STAGE"
 sudo chmod -R go-w,a+rX "$STAGE"
-echo "=== ISOLATED WRITER DENIAL ==="
+echo "=== ISOLATED WRITER ISSUER PROBE ==="
 sudo systemd-run --unit="$UNIT" --wait --pipe --collect \
   -p DynamicUser=yes -p User=mobility-writer-denial \
   -p "WorkingDirectory=$STAGE" \
@@ -56,7 +57,7 @@ sudo systemd-run --unit="$UNIT" --wait --pipe --collect \
   -p 'UnsetEnvironment=NODE_OPTIONS NODE_PATH' \
   -p LimitCORE=0 -p UMask=0077 -p MemoryMax=384M \
   -p TasksMax=64 -p RuntimeMaxSec=45 -p Restart=no \
-  "$NODE" --experimental-strip-types "$STAGE/scripts/check-disabled-writer.ts"
+  "$NODE" --experimental-strip-types "$STAGE/scripts/check-disabled-writer.ts" "$@"
 for name in mobility-crm-health.service mobility-connection-gateway.service mobility-connection-proxy.service; do
   systemctl is-active --quiet "$name"
   echo "$name: OK"

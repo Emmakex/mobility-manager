@@ -32,7 +32,7 @@ function buildPlan(rawContext:unknown,rawSnapshot:unknown,rawCommand:unknown,obs
   }else if(!existing||existing.name===op.name){
     throw new RangeError(existing?"NO_EFFECTIVE_CHANGE":"CLIENT_NOT_FOUND");
   }
-  const changes=op.operation==="create"?[
+  const changes:{field:string;before:string|null;after:string}[]=op.operation==="create"?[
     {field:"ID cliente",before:null,after:op.clientId},
     {field:"Nombre o empresa",before:null,after:op.name},
     {field:"Línea",before:null,after:op.line},

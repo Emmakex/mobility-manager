@@ -25,8 +25,12 @@ class WriterConfigTest(unittest.TestCase):
         verify_writer_config(c)
         c["protocolMappers"][1]["config"]["lightweight.claim"]="true"
         with self.assertRaises(ValueError):verify_writer_config(c)
+    def test_effective_keycloak_userinfo_false(self):
+        c=writer_client("a"*64)
+        c["protocolMappers"][1]["config"]["userinfo.token.claim"]="false"
+        verify_writer_config(c)
     def test_unexpected_claims_rejected(self):
-        for k,v in (("included.client.audience","other"),("unknown.claim","false")):
+        for k,v in (("included.client.audience","other"),("included.client.audience",""),("userinfo.token.claim","true"),("unknown.claim","false")):
             c=writer_client("a"*64);c["protocolMappers"][1]["config"][k]=v
             with self.assertRaises(ValueError):verify_writer_config(c)
     def test_default_scopes_only_allowed_before_cleanup(self):

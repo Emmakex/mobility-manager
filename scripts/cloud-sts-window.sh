@@ -10,7 +10,7 @@ umask 077
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT=kairoseth-mobility-manager
 IDENTITY="$2"
-[[ -f "$IDENTITY" && ! -L "$IDENTITY" ]]
+if [[ "$1" != close ]]; then [[ -f "$IDENTITY" && ! -L "$IDENTITY" ]]; fi
 export CLOUDSDK_CORE_DISABLE_PROMPTS=1
 PROVIDER=(iam workload-identity-pools providers)
 FLAGS=(--project="$PROJECT" --location=global --workload-identity-pool=mobility-writer)
@@ -29,8 +29,11 @@ close_provider(){
   base="$(base_condition)" || return 1
   # Restore only a recognized pilot condition, and only while disabled.
   # Unexpected drift stays disabled for owner review.
-  local action
-  action="$(read_provider | python3 "$ROOT/cloud_sts_condition.py" restore "$IDENTITY")" || return 1
+  local action number
+  number="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')" || return 1
+  [[ "$number" =~ ^[0-9]{6,20}$ ]] || return 1
+  [[ -f "$IDENTITY" && ! -L "$IDENTITY" ]] || return 1
+  action="$(read_provider | python3 "$ROOT/cloud_sts_condition.py" restore "$IDENTITY" "$number")" || return 1
   if [[ "$action" == RESTORE_BASE_CONDITION ]]; then
     gcloud "${PROVIDER[@]}" update-oidc private-oidc "${FLAGS[@]}" --disabled --attribute-condition="$base" --quiet >/dev/null || return 1
   elif [[ "$action" != BASE_CONDITION_PRESENT ]]; then

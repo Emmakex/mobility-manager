@@ -5,19 +5,11 @@ import type {WebPrincipal} from "../auth/web-access.ts";
 import {ClientOperationJournal,type ClientWriteOutcome} from "./client-operation-journal.ts";
 import {prepareClientCellWrite,reconcileClientCellWrite} from "./client-cell-write.ts";
 type Prepared=ReturnType<typeof prepareClientCellWrite>;
-const digest=z.string().regex(/^[a-f0-9]{64}$/);
-const approvalSchema=z.object({
- kind:z.literal("owner-client-write-v1"),requestId:z.string().uuid(),fingerprint:digest,
- gridBefore:digest,gridAfter:digest,workspaceId:z.literal("mobility-owner"),
- reviewerId:z.string().uuid(),approvedAt:z.string().datetime()
-}).strict();
-export type ClientWriteApproval=z.infer<typeof approvalSchema>;
 // Only an authenticated server may construct these ports. withExclusiveWriter must
 // exclude ALL other writers, including external/manual Sheets editors, not merely
 // concurrent requests within one process. No default writer or lock is provided.
 export type ClientWritePorts={
  journal:ClientOperationJournal;
- loadApprovedReview:(requestId:string)=>Promise<unknown>;
  currentOwner:()=>Promise<WebPrincipal|null>;
  withExclusiveWriter:<T>(fn:()=>Promise<T>)=>Promise<T>;
  readGrid:()=>Promise<unknown>;
@@ -28,7 +20,7 @@ export async function executeReviewedClientWrite(requestId:string,o:ClientWriteP
  const id=z.string().uuid().parse(requestId),now=o.now??Date.now;
  return o.withExclusiveWriter(async()=>{
    const p=o.journal.read(id);
-   const approved=approvalSchema.parse(await o.loadApprovedReview(id));
+   const approved=o.journal.readWriteApproval(id);
    if(approved.requestId!==id||approved.fingerprint!==p.fingerprint||approved.workspaceId!==p.context.workspaceId||approved.reviewerId!==p.context.actorId)throw Error("WRITE_REVIEW_MISMATCH");
    const first=await o.currentOwner();
    const isOwner=(v:WebPrincipal|null,t:number)=>!!v&&v.role==="owner"&&v.subject===approved.reviewerId&&v.workspaceId===approved.workspaceId&&v.expiresAt>t;

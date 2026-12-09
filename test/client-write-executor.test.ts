@@ -26,9 +26,9 @@ for(const mode of ["success","ambiguous-before","ambiguous-after","read-unavaila
   const dir=await mkdtemp(join(tmpdir(),"mobility-client-exec-"));
   try{
    const f=fixture(),key=randomBytes(32),journal=new ClientOperationJournal(dir,key);journal.store(f.p);
+   if(mode==="lab-approval"){journal.observeInLab({requestId:id,fingerprint:f.p.fingerprint,decision:"approve-in-lab"},{workspaceId:context.workspaceId,ownerId:owner},{source:"google-sheets",asOf:at,rows:[]},at);}else journal.storeWriteApproval({...f.review,kind:"owner-client-write-v1",workspaceId:"mobility-owner",...(mode==="stale"?{gridBefore:"a".repeat(64)}:{})});
    let reads=0,sends=0,locked=false;
    const o:ClientWritePorts={journal,now:()=>ms,
-    loadApprovedReview:async()=>mode==="lab-approval"?{...f.review,kind:"approve-in-lab"}:mode==="stale"?{...f.review,gridBefore:"a".repeat(64)}:f.review,
     currentOwner:async()=>({subject:owner,workspaceId:"mobility-owner",role:mode==="wrong-role"?"commercial":"owner",expiresAt:ms+120000}),
     withExclusiveWriter:async fn=>{assert.equal(locked,false);locked=true;try{return await fn();}finally{locked=false;}},
     readGrid:async()=>{assert.equal(locked,true);reads++;if(reads>1&&mode==="read-unavailable")throw Error("fixture unavailable");return sends&&mode!=="ambiguous-before"?f.after:f.initial;},

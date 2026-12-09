@@ -17,6 +17,10 @@ export function safeWriterIamFailure(e:unknown):string{
  const code=e instanceof Error?e.message:"";
  return "WRITER_IAM_FAILED:"+(IAM_DETAILS.has(code)?code:"IAM_UNCLASSIFIED");
 }
+export function isSafeWriterIamFailure(code:string):boolean{
+ const prefix="WRITER_IAM_FAILED:";
+ return code.startsWith(prefix)&&(IAM_DETAILS.has(code.slice(prefix.length))||code===prefix+"IAM_UNCLASSIFIED");
+}
 type Options={audience:string;serviceAccount:string;subject:()=>Promise<string>;fetcher?:typeof fetch;now?:()=>number};
 async function json(response:Response,stage:string):Promise<unknown>{
  if(!response.ok||!response.body){await response.body?.cancel().catch(()=>{});throw Error(stage);}
@@ -46,7 +50,9 @@ function writerExchange(o:Options,scope:typeof SCOPE|typeof PROBE_SCOPE,lifetime
    const started=now();if(!Number.isSafeInteger(started)||started<=0)throw Error("IAM_CLOCK_INVALID");
    const r=await fetcher(IAM+encodeURIComponent(serviceAccount)+":generateAccessToken",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json",Authorization:"Bearer "+intermediate},body:JSON.stringify({scope:[scope],lifetime:lifetime+"s"}),redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)});
    if(!r.ok){const status=r.status;await r.body?.cancel().catch(()=>{});throw Error(IAM_DETAILS.has("IAM_HTTP_"+status)?"IAM_HTTP_"+status:"IAM_HTTP_OTHER");}
-   const p=iam.safeParse(await json(r,"IAM_RESPONSE_INVALID"));if(!p.success)throw Error("IAM_RESPONSE_SCHEMA_INVALID");
+   let payload:unknown;
+   try{payload=await json(r,"IAM_RESPONSE_INVALID");}catch{throw Error("IAM_RESPONSE_INVALID");}
+   const p=iam.safeParse(payload);if(!p.success)throw Error("IAM_RESPONSE_SCHEMA_INVALID");
    const current=now(),expiry=Date.parse(p.data.expireTime);
    if(!Number.isSafeInteger(current)||current<started)throw Error("IAM_CLOCK_INVALID");
    if(!Number.isFinite(expiry))throw Error("IAM_EXPIRY_INVALID");

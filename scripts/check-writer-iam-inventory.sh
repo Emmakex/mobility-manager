@@ -14,16 +14,7 @@ bash "$ROOT/google-writer-wif-verify.sh" "$1" --verify-jwks
 NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
 [[ "$NUMBER" =~ ^[0-9]{6,20}$ ]]
 gcloud projects get-ancestors "$PROJECT" --format=json > "$WORK/ancestors.json"
-python3 - "$WORK/ancestors.json" "$NUMBER" <<'PY' > "$WORK/ancestors"
-import json,re,sys
-a=json.load(open(sys.argv[1]))
-assert isinstance(a,list) and 1<=len(a)<=32
-assert a[0]["type"]=="project" and str(a[0]["id"])==sys.argv[2]
-assert len({(x["type"],str(x["id"])) for x in a})==len(a)
-for x in a[1:]:
-    assert x["type"] in ("folder","organization") and re.fullmatch(r"[0-9]{1,20}",str(x["id"]))
-    print(x["type"],x["id"])
-PY
+python3 "$ROOT/writer_iam_ancestors.py" "$WORK/ancestors.json" "$PROJECT" "$NUMBER" > "$WORK/ancestors"
 gcloud projects get-iam-policy "$PROJECT" --format=json > "$WORK/policy-project.json"
 while read -r type id; do
   [[ -n "$type" ]] || continue

@@ -12,6 +12,15 @@ const audiencePattern=/^\/\/iam\.googleapis\.com\/projects\/[0-9]{6,20}\/locatio
 const accountPattern=/^mobility-crm-writer@[a-z][a-z0-9-]{4,29}\.iam\.gserviceaccount\.com$/;
 const sts=z.object({access_token:z.string().regex(TOKEN),issued_token_type:z.literal(ACCESS),token_type:z.string().regex(/^Bearer$/i),expires_in:z.number().int().min(60).max(3600)});
 const iam=z.object({accessToken:z.string().regex(TOKEN),expireTime:z.string().datetime({offset:true})});
+const STS_DETAILS=new Set(["STS_REQUEST_INVALID","STS_TRANSPORT_FAILED","STS_RESPONSE_TOO_LARGE","STS_RESPONSE_FAILED","STS_RESPONSE_INVALID","STS_RESPONSE_SCHEMA_INVALID","STS_UNCLASSIFIED",...([400,401,403,404,408,409,429,500,502,503,504,"OTHER"].flatMap(n=>["JSON","HTML","OTHER"].map(t=>"STS_HTTP_"+n+"_"+t)))]);
+export function safeWriterStsFailure(e:unknown):string{
+ const code=e instanceof Error?e.message:"";
+ return "WRITER_STS_FAILED:"+(STS_DETAILS.has(code)?code:"STS_UNCLASSIFIED");
+}
+export function isSafeWriterStsFailure(code:string):boolean{
+ const prefix="WRITER_STS_FAILED:";
+ return code.startsWith(prefix)&&STS_DETAILS.has(code.slice(prefix.length));
+}
 const IAM_DETAILS=new Set(["IAM_REQUEST_INVALID","IAM_SCOPE_INVALID","IAM_TRANSPORT_FAILED","IAM_RESPONSE_TOO_LARGE","IAM_RESPONSE_FAILED","IAM_HTTP_OTHER",...([400,401,403,404,408,409,429,500,502,503,504].map(n=>"IAM_HTTP_"+n)),"IAM_RESPONSE_INVALID","IAM_RESPONSE_SCHEMA_INVALID","IAM_CLOCK_INVALID","IAM_EXPIRY_INVALID","IAM_LIFETIME_OUT_OF_RANGE"]);
 export function safeWriterIamFailure(e:unknown):string{
  const code=e instanceof Error?e.message:"";
@@ -44,8 +53,16 @@ function writerExchange(o:Options,scope:typeof SCOPE|typeof PROBE_SCOPE,lifetime
   let intermediate:string;
   try{
    const r=await fetcher(STS,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({grantType:"urn:ietf:params:oauth:grant-type:token-exchange",audience,scope:"https://www.googleapis.com/auth/cloud-platform",requestedTokenType:ACCESS,subjectTokenType:"urn:ietf:params:oauth:token-type:jwt",subjectToken:assertion}),redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)});
-   const p=sts.safeParse(await json(r,"WRITER_STS_FAILED"));if(!p.success)throw Error("WRITER_STS_FAILED");intermediate=p.data.access_token;
-  }catch{throw Error("WRITER_STS_FAILED");}
+   if(!r.ok){
+    const status=[400,401,403,404,408,409,429,500,502,503,504].includes(r.status)?r.status:"OTHER";
+    const type=(r.headers.get("content-type")??"").toLowerCase();
+    await r.body?.cancel().catch(()=>{});
+    throw Error("STS_HTTP_"+status+"_"+(type.startsWith("application/json")?"JSON":type.startsWith("text/html")?"HTML":"OTHER"));
+   }
+   let payload:unknown;
+   try{payload=await json(r,"STS_RESPONSE_INVALID");}catch{throw Error("STS_RESPONSE_INVALID");}
+   const p=sts.safeParse(payload);if(!p.success)throw Error("STS_RESPONSE_SCHEMA_INVALID");intermediate=p.data.access_token;
+  }catch(e){throw Error(safeWriterStsFailure(e));}
   try{
    const started=now();if(!Number.isSafeInteger(started)||started<=0)throw Error("IAM_CLOCK_INVALID");
    const r=await fetcher(IAM+encodeURIComponent(serviceAccount)+":generateAccessToken",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json",Authorization:"Bearer "+intermediate},body:JSON.stringify({scope:[scope],lifetime:lifetime+"s"}),redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)});

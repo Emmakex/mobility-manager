@@ -13,13 +13,16 @@ const accountPattern=/^mobility-crm-writer@[a-z][a-z0-9-]{4,29}\.iam\.gserviceac
 const sts=z.object({access_token:z.string().regex(TOKEN),issued_token_type:z.literal(ACCESS),token_type:z.string().regex(/^Bearer$/i),expires_in:z.number().int().min(60).max(3600)});
 const iam=z.object({accessToken:z.string().regex(TOKEN),expireTime:z.string().datetime({offset:true})});
 const STS_DETAILS=new Set(["STS_REQUEST_INVALID","STS_TRANSPORT_FAILED","STS_RESPONSE_TOO_LARGE","STS_RESPONSE_FAILED","STS_RESPONSE_INVALID","STS_RESPONSE_SCHEMA_INVALID","STS_UNCLASSIFIED",...([400,401,403,404,408,409,429,500,502,503,504,"OTHER"].flatMap(n=>["JSON","HTML","OTHER"].map(t=>"STS_HTTP_"+n+"_"+t)))]);
+function allowedStsDetail(code:string):boolean{
+ return STS_DETAILS.has(code)||/^STS_HTTP_400_JSON_(?:INVALID_REQUEST|INVALID_GRANT|INVALID_TARGET|INVALID_SCOPE|INVALID_CLIENT|UNAUTHORIZED_CLIENT|UNSUPPORTED_GRANT_TYPE|UNSUPPORTED_TOKEN_TYPE|ACCESS_DENIED|SERVER_ERROR|TEMPORARILY_UNAVAILABLE)_(?:ATTRIBUTE_CONDITION|UNSPECIFIED)$/.test(code);
+}
 export function safeWriterStsFailure(e:unknown):string{
  const code=e instanceof Error?e.message:"";
- return "WRITER_STS_FAILED:"+(STS_DETAILS.has(code)?code:"STS_UNCLASSIFIED");
+ return "WRITER_STS_FAILED:"+(allowedStsDetail(code)?code:"STS_UNCLASSIFIED");
 }
 export function isSafeWriterStsFailure(code:string):boolean{
  const prefix="WRITER_STS_FAILED:";
- return code.startsWith(prefix)&&STS_DETAILS.has(code.slice(prefix.length));
+ return code.startsWith(prefix)&&allowedStsDetail(code.slice(prefix.length));
 }
 const IAM_DETAILS=new Set(["IAM_REQUEST_INVALID","IAM_SCOPE_INVALID","IAM_TRANSPORT_FAILED","IAM_RESPONSE_TOO_LARGE","IAM_RESPONSE_FAILED","IAM_HTTP_OTHER",...([400,401,403,404,408,409,429,500,502,503,504].map(n=>"IAM_HTTP_"+n)),"IAM_RESPONSE_INVALID","IAM_RESPONSE_SCHEMA_INVALID","IAM_CLOCK_INVALID","IAM_EXPIRY_INVALID","IAM_LIFETIME_OUT_OF_RANGE"]);
 export function safeWriterIamFailure(e:unknown):string{

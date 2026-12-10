@@ -26,7 +26,7 @@ function pinnedPost(ip:string,host:string,path:string,url:string,iam:boolean):ty
     rejectUnauthorized:true,path,method:"POST",agent:false,signal:init.signal??AbortSignal.timeout(15000),
     headers:{Host:host,...(iam?{Authorization:auth!}:{}),"Content-Type":"application/json","Content-Length":Buffer.byteLength(body),Accept:"application/json"}},res=>{
     const code=res.statusCode??0;
-    if(code!==200){res.destroy();reject(Error(iam?([400,401,403,404,408,409,429,500,502,503,504].includes(code)?"IAM_HTTP_"+code:"IAM_HTTP_OTHER"):"STS_HTTP_DENIED_OR_FAILED"));return;}
+    if(code!==200){res.destroy();reject(Error(iam?([400,401,403,404,408,409,429,500,502,503,504].includes(code)?"IAM_HTTP_"+code:"IAM_HTTP_OTHER"):"STS_HTTP_"+([400,401,403,404,408,409,429,500,502,503,504].includes(code)?code:"OTHER")+"_"+(String(res.headers["content-type"]??"").toLowerCase().startsWith("application/json")?"JSON":String(res.headers["content-type"]??"").toLowerCase().startsWith("text/html")?"HTML":"OTHER")));return;}
     const chunks:Buffer[]=[];let size=0;
     res.on("data",(chunk:Buffer)=>{size+=chunk.length;if(size>16384){res.destroy();reject(Error(iam?"IAM_RESPONSE_TOO_LARGE":"STS_RESPONSE_TOO_LARGE"));}else chunks.push(chunk);});
     res.on("error",()=>reject(Error(iam?"IAM_RESPONSE_FAILED":"STS_RESPONSE_FAILED")));

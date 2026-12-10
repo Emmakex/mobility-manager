@@ -130,6 +130,7 @@ python3 "$ROOT/cloud_account_policy.py" verify "$IDENTITY" "$NUMBER" "$WORK/curr
 verify_account_disabled
 [[ "$(read_provider | python3 "$ROOT/cloud_sts_condition.py" restore "$IDENTITY" "$NUMBER")" == BASE_CONDITION_PRESENT ]]
 echo ACCOUNT_PROPAGATION_WAIT_STARTED
+echo "Do not type or press Enter in this terminal during propagation; input can be queued and close the window immediately."
 sleep "$PROPAGATION_SECONDS" &
 WAIT_PID=$!
 wait "$WAIT_PID"
@@ -202,6 +203,19 @@ REMAINING="$(( WINDOW_SECONDS - (SECONDS - ACTIVATION_START) ))"
 [[ "$REMAINING" -gt 0 && "$REMAINING" -le "$WINDOW_SECONDS" ]]
 echo CLOUD_ACCOUNT_WINDOW_OPEN
 echo "ACCOUNT_OPERATOR_WINDOW_REMAINING_SECONDS=$REMAINING"
-echo "Run OVH only while this terminal is waiting after CLOUD_ACCOUNT_WINDOW_OPEN. Never run if closed or aborted; press Enter to close."
-if ! read -r -t "$REMAINING" _; then echo CLOUD_ACCOUNT_WINDOW_READ_ENDED; fi
+echo "Run OVH only while this terminal is waiting after CLOUD_ACCOUNT_WINDOW_OPEN. Do not type here until OVH finishes. Any complete input line closes immediately."
+echo ACCOUNT_OPERATOR_WAITING_FOR_CLOSE
+WAIT_STARTED="$SECONDS"
+if read -r -t "$REMAINING" _; then
+  echo CLOUD_ACCOUNT_WINDOW_CLOSED_BY_INPUT
+else
+  read_status=$?
+  if [[ "$read_status" -gt 128 ]]; then
+    echo CLOUD_ACCOUNT_WINDOW_WAIT_TIMEOUT_OR_INTERRUPTED
+  else
+    echo CLOUD_ACCOUNT_WINDOW_INPUT_ENDED
+  fi
+  echo CLOUD_ACCOUNT_WINDOW_READ_ENDED
+fi
+echo "ACCOUNT_OPERATOR_WAIT_ELAPSED_SECONDS=$(( SECONDS - WAIT_STARTED ))"
 exit 0

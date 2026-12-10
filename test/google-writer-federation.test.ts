@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {isolatedWriterToken,writerServiceAccountProbe,isSafeWriterIamFailure} from "../src/auth/google-writer-federation.ts";
+import {isolatedWriterToken,writerServiceAccountProbe,isSafeWriterIamFailure,isSafeWriterStsFailure} from "../src/auth/google-writer-federation.ts";
 const audience="//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/mobility-writer/providers/private-oidc";
 const account="mobility-crm-writer@synthetic-project.iam.gserviceaccount.com";
 const now=Date.parse("2026-12-09T12:00:00Z");
@@ -34,7 +34,7 @@ test("writer obtains one bounded token for fixed endpoints and scope",async()=>{
 test("writer denial is redacted and does not retry",async()=>{
  let calls=0;
  const token=isolatedWriterToken({...base,fetcher:async()=>{calls++;return new Response("synthetic private body",{status:403});}});
- await assert.rejects(token(),/^Error: WRITER_STS_FAILED$/);
+ await assert.rejects(token(),/^Error: WRITER_STS_FAILED:STS_HTTP_403_OTHER$/);
  await assert.rejects(token(),/WRITER_TOKEN_ALREADY_ATTEMPTED/);
  assert.equal(calls,1);
 });
@@ -104,4 +104,24 @@ test("account probe diagnostic distinguishes HTTP, transport, response and lifet
   assert.equal(calls,2);
  }
  assert.equal(isSafeWriterIamFailure("WRITER_IAM_FAILED:synthetic private exception"),false);
+});
+
+test("account probe STS diagnostics are bounded and never reach IAM after failure",async()=>{
+ const fixtures:[()=>Promise<Response>,string][]=[
+  [async()=>new Response("synthetic private body",{status:403,headers:{"Content-Type":"text/html"}}),"STS_HTTP_403_HTML"],
+  [async()=>new Response('{"error":"synthetic-private-value"}',{status:400,headers:{"Content-Type":"application/json"}}),"STS_HTTP_400_JSON"],
+  [async()=>{throw Error("STS_TRANSPORT_FAILED");},"STS_TRANSPORT_FAILED"],
+  [async()=>{throw Error("STS_HTTP_403_HTML");},"STS_HTTP_403_HTML"],
+  [async()=>new Response("invalid JSON"),"STS_RESPONSE_INVALID"],
+  [async()=>new Response('{"access_token":"synthetic-private-value"}'),"STS_RESPONSE_SCHEMA_INVALID"],
+  [async()=>{throw Error("synthetic private exception");},"STS_UNCLASSIFIED"]
+ ];
+ for(const [fixture,code] of fixtures){
+  let calls=0;
+  const probe=writerServiceAccountProbe({...base,serviceAccount:"mobility-crm-writer@kairoseth-mobility-manager.iam.gserviceaccount.com",fetcher:async()=>{calls++;return fixture();}});
+  await assert.rejects(probe(),(e:unknown)=>e instanceof Error&&e.message==="WRITER_STS_FAILED:"+code&&isSafeWriterStsFailure(e.message));
+  await assert.rejects(probe(),/WRITER_TOKEN_ALREADY_ATTEMPTED/);
+  assert.equal(calls,1);
+ }
+ assert.equal(isSafeWriterStsFailure("WRITER_STS_FAILED:synthetic private exception"),false);
 });

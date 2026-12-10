@@ -125,3 +125,26 @@ test("account probe STS diagnostics are bounded and never reach IAM after failur
  }
  assert.equal(isSafeWriterStsFailure("WRITER_STS_FAILED:synthetic private exception"),false);
 });
+
+test("STS 400 JSON classifier exposes only fixed OAuth codes and exact known reason",async()=>{
+ const {stsOAuth400Code}=await import("../src/auth/pinned-sts-transport.ts");
+ const fixtures:[string,string][]=[
+  [JSON.stringify({error:"invalid_target",error_description:"synthetic private data"}),"STS_HTTP_400_JSON_INVALID_TARGET_UNSPECIFIED"],
+  [JSON.stringify({error:"unauthorized_client",error_description:"The given credential is rejected by the attribute condition."}),"STS_HTTP_400_JSON_UNAUTHORIZED_CLIENT_ATTRIBUTE_CONDITION"],
+  [JSON.stringify({error:"invalid_grant",error_description:"synthetic JWT"}),"STS_HTTP_400_JSON_INVALID_GRANT_UNSPECIFIED"],
+  [JSON.stringify({error:"synthetic-secret",error_description:"synthetic secret"}),"STS_HTTP_400_JSON"],
+  [JSON.stringify({error:"invalid_grant",error_description:"x".repeat(9000)}),"STS_HTTP_400_JSON"],
+  ["invalid JSON","STS_HTTP_400_JSON"]
+ ];
+ for(const [body,expected] of fixtures){
+  const code=stsOAuth400Code(body);
+  assert.equal(code,expected);
+  assert.ok(isSafeWriterStsFailure("WRITER_STS_FAILED:"+code));
+  assert.ok(!code.includes("synthetic"));
+ }
+ assert.equal(isSafeWriterStsFailure("WRITER_STS_FAILED:STS_HTTP_400_JSON_INVALID_GRANT_SECRET"),false);
+ let calls=0;
+ const probe=writerServiceAccountProbe({...base,serviceAccount:"mobility-crm-writer@kairoseth-mobility-manager.iam.gserviceaccount.com",fetcher:async()=>{calls++;throw Error(stsOAuth400Code(fixtures[0][0]));}});
+ await assert.rejects(probe(),/^Error: WRITER_STS_FAILED:STS_HTTP_400_JSON_INVALID_TARGET_UNSPECIFIED$/);
+ assert.equal(calls,1);
+});

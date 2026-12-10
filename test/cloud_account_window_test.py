@@ -51,7 +51,7 @@ elif a[:4]==["iam","workload-identity-pools","providers","update-oidc"]:
 else: sys.exit("UNEXPECTED_MOCK_COMMAND")
 '''
 class StagedWindow(unittest.TestCase):
-    def exercise(self,abort,readback="normal"):
+    def exercise(self,abort,readback="normal",queued_input=False):
         with tempfile.TemporaryDirectory() as td:
             root=pathlib.Path(td)
             scripts=root/"scripts"; scripts.mkdir()
@@ -83,9 +83,10 @@ class StagedWindow(unittest.TestCase):
                         if not chunk: break
                         output+=chunk
                         if not confirmed and b"Type ACCOUNT-ONLY-STAGED" in output:
-                            os.write(master,b"ACCOUNT-ONLY-STAGED\n");confirmed=True
+                            os.write(master,b"ACCOUNT-ONLY-STAGED\n"+(b"\n" if queued_input else b""));confirmed=True
                         if not closed and b"CLOUD_ACCOUNT_WINDOW_OPEN" in output:
-                            os.write(master,b"\n");closed=True
+                            if not queued_input: os.write(master,b"\n")
+                            closed=True
                     if proc.poll() is not None: break
                 rc=proc.wait(timeout=2)
             finally:
@@ -111,8 +112,12 @@ class StagedWindow(unittest.TestCase):
                 self.assertEqual(rc,0,output.decode(errors="replace"))
                 self.assertEqual(events,["grant","wait","enable-account","enable-provider","disable-provider","disable-account","revoke"])
                 self.assertTrue(closed)
+                self.assertIn(b"ACCOUNT_OPERATOR_WAITING_FOR_CLOSE",output)
+                self.assertIn(b"CLOUD_ACCOUNT_WINDOW_CLOSED_BY_INPUT",output)
+                self.assertIn(b"ACCOUNT_OPERATOR_WAIT_ELAPSED_SECONDS=",output)
                 self.assertEqual(result["readbacks"],2 if readback=="stale-once" else 1)
     def test_wait_precedes_activation_and_close(self): self.exercise(False)
+    def test_queued_input_closes_without_extending_window(self): self.exercise(False,queued_input=True)
     def test_failed_wait_never_activates_and_revokes(self): self.exercise(True)
     def test_stale_readback_recovers_without_second_enable(self): self.exercise(False,"stale-once")
     def test_unconfirmed_enable_closes_without_provider_open(self): self.exercise(False,"stale-always")

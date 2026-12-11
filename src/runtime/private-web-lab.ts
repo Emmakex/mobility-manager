@@ -21,11 +21,11 @@ function send(res:ServerResponse,status:number,body:string,headers:Record<string
  res.writeHead(status,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer","x-content-type-options":"nosniff","x-frame-options":"DENY","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers});
  res.end(body);
 }
-type Options={clientReview?:ClientReviewPort;policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;socket?:Readonly<{fd:3}|{path:string}>;onDiagnostic?:(category:string)=>void};
+type Options={clientReview?:ClientReviewPort;policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;socket?:Readonly<{fd:3|4}|{path:string}>;onDiagnostic?:(category:string)=>void};
 export async function startPrivateWebLab(o:Options){
  if(o.socket&&o.port!==undefined)throw Error("INVALID_LISTENER");
  const inherited=!!o.socket&&"fd" in o.socket;
- if(inherited&&!fstatSync(3).isSocket())throw Error("INVALID_SOCKET_FD");
+ if(o.socket&&"fd" in o.socket&&!fstatSync(o.socket.fd).isSocket())throw Error("INVALID_SOCKET_FD");
  const now=o.now??Date.now;
  let active=0;
  const server=createServer({requestTimeout:10000,maxHeaderSize:8192},(req,res)=>{

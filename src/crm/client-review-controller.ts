@@ -7,7 +7,9 @@ import type {WebPrincipal} from "../auth/web-access.ts";
 import {previewClientOperation} from "./client-operation-plan.ts";
 import {clientGridSnapshot,prepareClientCellWrite} from "./client-cell-write.ts";
 import {executeReviewedClientWrite,type ClientWritePorts} from "./client-write-executor.ts";
-type Ports=Omit<ClientWritePorts,"currentOwner">;
+type LabPorts=Omit<ClientWritePorts,"currentOwner"> & {execute?:never};
+type RestrictedPorts=Pick<ClientWritePorts,"journal"|"readGrid"|"now"> & {execute:(id:string,currentOwner:ClientWritePorts["currentOwner"])=>ReturnType<typeof executeReviewedClientWrite>};
+type Ports=LabPorts|RestrictedPorts;
 type Pending={owner:string;session:string;expires:number;review?:{id:string;fingerprint:string;before:string;after:string}};
 const hash=(v:string)=>createHash("sha256").update(v).digest("hex");
 const nonce=z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -46,7 +48,7 @@ export class ClientReviewController{
    const stored=this.#ports.journal.read(review.id);
    if(stored.fingerprint!==review.fingerprint)throw Error("REVIEW_MISMATCH");
    this.#ports.journal.storeWriteApproval({kind:"owner-client-write-v1",requestId:review.id,fingerprint:review.fingerprint,gridBefore:review.before,gridAfter:review.after,workspaceId:p.workspaceId,reviewerId:p.subject,approvedAt:new Date(this.#now()).toISOString()});
-   const outcome=await executeReviewedClientWrite(review.id,{...this.#ports,currentOwner});
+   const outcome=await (this.#ports.execute?this.#ports.execute(review.id,currentOwner):executeReviewedClientWrite(review.id,{...this.#ports,currentOwner}));
    return {kind:"outcome" as const,outcome};
   }
   const grid=await this.#ports.readGrid(),again=await currentOwner();this.#check(again,session);

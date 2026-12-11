@@ -5,7 +5,21 @@
 set -Eeuo pipefail
 set +x
 umask 077
-[[ ( "$#" == 1 && "$1" == --authorize-local-issuer-only ) || ( "$#" == 2 && ( "$1" == --authorize-sts-only || "$1" == --authorize-account-only ) && "$2" =~ ^[0-9]{6,20}$ ) ]]
+[[ ( "$#" == 1 && "$1" == --authorize-local-issuer-only ) || ( "$#" == 2 && "$1" == --authorize-sts-only && "$2" =~ ^[0-9]{6,20}$ ) || ( "$#" == 4 && "$1" == --authorize-account-only && "$2" =~ ^[0-9]{6,20}$ && "$3" =~ ^[1-9][0-9]{9}$ && "$4" =~ ^[1-9][0-9]{9}$ ) ]]
+# Fresh Cloud Shell handoff avoids accidentally starting during propagation.
+# This is an operator timing guard, not cryptographic proof of cloud state.
+check_account_window(){
+  [[ "$1" == --authorize-account-only ]] || return 0
+  local now
+  now="$(date +%s)"
+  if ! [[ "$now" =~ ^[1-9][0-9]{9}$ ]] ||
+     (( $4 - $3 > 180 || $4 - $3 < 120 || now < $3 || $4 - now < 120 )); then
+    echo ACCOUNT_WINDOW_TIMING_REJECTED >&2
+    return 1
+  fi
+  echo "ACCOUNT_WINDOW_REMAINING_SECONDS=$(( $4 - now ))"
+}
+check_account_window "$@"
 PROBE=(--issuer-only)
 if [[ "$1" == --authorize-sts-only ]]; then
   PROBE=(--sts-only "$2")
@@ -33,6 +47,7 @@ python3 "$ROOT/scripts/local-writer-pilot-control.py" plan
 for unit in mobility-crm-health.service mobility-connection-gateway.service mobility-connection-proxy.service; do
   systemctl is-active --quiet "$unit"
 done
+check_account_window "$@"
 sudo -n mkdir -m 0755 "$GUARD"
 for file in local-writer-pilot-control.py writer_client_config.py local-writer-pilot-rollback.sh; do
   sudo -n install -o root -g root -m 0644 "$ROOT/scripts/$file" "$GUARD/$file"
@@ -73,6 +88,7 @@ armed=1
 [[ "$(systemctl show "$ROLLBACK.timer" -p ActiveState --value)" == active ]]
 [[ "$(systemctl show "$ROLLBACK.timer" -p SubState --value)" == waiting ]]
 echo MOBILITY_WRITER_ROLLBACK_ARMED
+check_account_window "$@"
 # Enable job is itself time-limited, independently of this terminal.
 sudo -n systemd-run --unit="$ENABLE" --wait --pipe --collect \
   --uid=ubuntu --setenv=HOME=/home/ubuntu \

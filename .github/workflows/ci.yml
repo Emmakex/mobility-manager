@@ -24,6 +24,10 @@ jobs:
         run: |
           bash -n scripts/upgrade-private-web.sh
           sed -n "/<<\x27ROOT_APPLY\x27$/,/^ROOT_APPLY$/{ /<<\x27ROOT_APPLY\x27$/d; /^ROOT_APPLY$/d; p; }" scripts/upgrade-private-web.sh | bash -n
+      - name: Validate closed-writer review integration installer
+        run: |
+          bash -n scripts/install-private-review-integration.sh
+          sed -n "/<<\x27ROOT_APPLY\x27$/,/^ROOT_APPLY$/{ /<<\x27ROOT_APPLY\x27$/d; /^ROOT_APPLY$/d; p; }" scripts/install-private-review-integration.sh | bash -n
       - name: Validate protected transport installer
         run: |
           bash -n scripts/upgrade-protected-web-transport.sh

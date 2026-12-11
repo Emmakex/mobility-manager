@@ -225,4 +225,15 @@ else
   echo CLOUD_ACCOUNT_WINDOW_READ_ENDED
 fi
 echo "ACCOUNT_OPERATOR_WAIT_ELAPSED_SECONDS=$(( SECONDS - WAIT_STARTED ))"
+# Close explicitly on normal completion, rather than relying solely on EXIT.
+# Keep the emergency trap armed until this closure attempt finishes.
+echo CLOUD_ACCOUNT_NORMAL_CLOSE_STARTED
+if close_window; then
+  armed=0
+  echo CLOUD_ACCOUNT_NORMAL_CLOSE_VERIFIED
+else
+  armed=0
+  echo CLOUD_ACCOUNT_MANUAL_CLOSE_REQUIRED >&2
+  exit 1
+fi
 exit 0

@@ -6,6 +6,8 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {request} from "node:http";
 import {createClientReviewWorker} from "../src/crm/client-review-ipc.ts";
+import {createClientReviewSocketAdapter} from "../src/crm/client-review-socket-adapter.ts";
+import {parseClientReviewView} from "../src/crm/client-review-view.ts";
 import type {WebPrincipal} from "../src/auth/web-access.ts";
 
 test("isolated Unix review worker rejects caller claims, invalid sessions and non-owner",async()=>{
@@ -42,7 +44,19 @@ test("isolated Unix review worker rejects caller claims, invalid sessions and no
   const failure=await send({action:"submit",session,form:"fixture"});
   assert.equal(failure.status,400);assert.equal(failure.body,'{"error":"REVIEW_UNAVAILABLE"}');
   assert.equal(begins,1);assert.equal(submits,1);
+  const adapter=createClientReviewSocketAdapter(socketPath);
+  principal={...principal!,expiresAt:Date.now()+60000};
+  assert.equal(await adapter.begin(principal,session),"b".repeat(43));
+  await assert.rejects(adapter.begin({...principal,role:"reader"},session),/OWNER_REQUIRED/);
+  await assert.rejects(adapter.submit("fixture",session,async()=>principal),/REVIEW_IPC_UNAVAILABLE/);
+  assert.equal(begins,2);assert.equal(submits,2);
  }finally{
   await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(dir,{recursive:true,force:true});
  }
+});
+
+test("review view removes internal plan metadata and rejects invalid operation labels",()=>{
+ const raw={kind:"review",csrf:"a".repeat(43),plan:{context:{actorId:"fixture"},fingerprint:"private",changes:[{field:"Nombre o empresa",before:null,after:"Cliente fixture"}]}};
+ assert.deepEqual(parseClientReviewView(raw),{kind:"review",csrf:"a".repeat(43),plan:{changes:[{field:"Nombre o empresa",before:null,after:"Cliente fixture"}]}});
+ assert.throws(()=>parseClientReviewView({...raw,plan:{changes:[{field:"Notas",before:null,after:"fixture"}]}}));
 });

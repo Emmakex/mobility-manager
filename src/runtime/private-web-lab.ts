@@ -7,7 +7,7 @@ import {WebSessions} from "../auth/web-sessions.ts";
 import type {CrmReader} from "../crm/reader.ts";
 import {parseDashboard} from "../crm/dashboard-ipc.ts";
 import {parseRecordPage} from "../crm/record-ipc.ts";
-import type {ClientReviewController} from "../crm/client-review-controller.ts";
+import type {ClientReviewPort} from "../crm/client-review-view.ts";
 import {page,table,metric,source,labels,escape,membershipDirectory,clientReviewForms,clientReviewPage} from "../ui/private-workspace.ts";
 const HOST=new URL(WEB_ORIGIN).host,LOGIN="__Host-mobility-login",SESSION="__Host-mobility-session";
 const euros=(v:number|null)=>v===null?"—":new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(v/100);
@@ -21,7 +21,7 @@ function send(res:ServerResponse,status:number,body:string,headers:Record<string
  res.writeHead(status,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer","x-content-type-options":"nosniff","x-frame-options":"DENY","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers});
  res.end(body);
 }
-type Options={clientReview?:ClientReviewController;policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;socket?:Readonly<{fd:3}|{path:string}>;onDiagnostic?:(category:string)=>void};
+type Options={clientReview?:ClientReviewPort;policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;socket?:Readonly<{fd:3}|{path:string}>;onDiagnostic?:(category:string)=>void};
 export async function startPrivateWebLab(o:Options){
  if(o.socket&&o.port!==undefined)throw Error("INVALID_LISTENER");
  const inherited=!!o.socket&&"fd" in o.socket;
@@ -62,7 +62,8 @@ export async function startPrivateWebLab(o:Options){
          const p=await owner();if(!p){send(res,403,page("Acceso denegado",""));return;}
          const chunks:Buffer[]=[];let size=0;for await(const chunk of req){const b=Buffer.from(chunk);size+=b.length;if(size>4096)throw Error("FORM_LIMIT");chunks.push(b);}
          if(size!==Number(req.headers["content-length"]))throw Error("FORM_LENGTH");
-         const result=await o.clientReview!.submit(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)),token,owner);
+         const result=await o.clientReview!.submit(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)),token,owner).catch(()=>null);
+         if(!result){send(res,503,page("Operación no verificada","<p>No repitas la solicitud. El resultado podría estar pendiente de revisión.</p>"));return;}
          const again=await owner();if(!again||again.subject!==p.subject){send(res,403,page("Acceso caducado",""));return;}
          send(res,200,page("Clientes",clientReviewPage(result),{modules:o.policy.modules(again,now()),role:again.role,current:"clients",reviewEnabled:true}),{"referrer-policy":"same-origin"});return;
        }
@@ -105,8 +106,12 @@ export async function startPrivateWebLab(o:Options){
        // Recheck identity after reading to avoid disclosing a result following logout/revocation.
        const current=await o.sessions.principal(token);
        if(!current||current.subject!==p.subject||!o.policy.permits(current,m,now())){send(res,403,page("Acceso caducado",""));return;}
-       const reviewEnabled=!!o.clientReview&&m==="clients"&&current.role==="owner"&&!!token;
-       if(reviewEnabled)body+=clientReviewForms(o.clientReview!.begin(current,token!));
+       let reviewEnabled=!!o.clientReview&&m==="clients"&&current.role==="owner"&&!!token;
+       if(reviewEnabled){
+         try{body+=clientReviewForms(await o.clientReview!.begin(current,token!));}catch{reviewEnabled=false;body+='<p class="notice">Las operaciones de clientes no están disponibles. Consulta en modo lectura.</p>';}
+         const latest=await o.sessions.principal(token);
+         if(!latest||latest.subject!==current.subject||latest.role!=="owner"||!o.policy.permits(latest,m,now())){send(res,403,page("Acceso caducado",""));return;}
+       }
        send(res,200,page(labels[m],source(asOf)+body,{...navigation,current:m,reviewEnabled}),pageHeaders);
      }catch(e){
        if(o.onDiagnostic){

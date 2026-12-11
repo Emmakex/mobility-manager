@@ -107,9 +107,11 @@ export async function startPrivateWebLab(o:Options){
        const current=await o.sessions.principal(token);
        if(!current||current.subject!==p.subject||!o.policy.permits(current,m,now())){send(res,403,page("Acceso caducado",""));return;}
        let reviewEnabled=!!o.clientReview&&m==="clients"&&current.role==="owner"&&!!token;
-       if(reviewEnabled){try{body+=clientReviewForms(await o.clientReview!.begin(current,token!));}catch{reviewEnabled=false;body+='<p class="notice">Las operaciones de clientes no están disponibles. Consulta en modo lectura.</p>';}}
-       const latest=await o.sessions.principal(token);
-       if(!latest||latest.subject!==current.subject||!o.policy.permits(latest,m,now())){send(res,403,page("Acceso caducado",""));return;}
+       if(reviewEnabled){
+         try{body+=clientReviewForms(await o.clientReview!.begin(current,token!));}catch{reviewEnabled=false;body+='<p class="notice">Las operaciones de clientes no están disponibles. Consulta en modo lectura.</p>';}
+         const latest=await o.sessions.principal(token);
+         if(!latest||latest.subject!==current.subject||latest.role!=="owner"||!o.policy.permits(latest,m,now())){send(res,403,page("Acceso caducado",""));return;}
+       }
        send(res,200,page(labels[m],source(asOf)+body,{...navigation,current:m,reviewEnabled}),pageHeaders);
      }catch(e){
        if(o.onDiagnostic){

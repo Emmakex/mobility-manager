@@ -58,3 +58,31 @@ test("network adapter submits only exact RAW client cells once and rejects inval
  }
  assert.equal(calls,1);
 });
+
+test("restricted writer requires custody, blocks ambiguous journal and allows only one attempt",async()=>{
+ const {restrictedClientWriter}=await import("../src/crm/restricted-client-writer.ts");
+ const dir=await mkdtemp(join(tmpdir(),"mobility-restricted-"));
+ try{
+  const f=fixture(),journal=new ClientOperationJournal(dir,randomBytes(32));
+  journal.store(f.p);journal.storeWriteApproval({...f.review,kind:"owner-client-write-v1",workspaceId:"mobility-owner"});
+  let tokens=0,sends=0,locked=false,custody=false;
+  const options={
+   journal,now:()=>ms,workbookId:"fixture_workbook_123456789",
+   currentOwner:async()=>({subject:owner,workspaceId:"mobility-owner",role:"owner" as const,expiresAt:ms+120000}),
+   withExclusiveWriter:async<T>(fn:()=>Promise<T>)=>{assert.equal(locked,false);locked=true;try{return await fn();}finally{locked=false;}},
+   verifyCustody:async()=>{assert.equal(locked,true);return custody;},
+   readGrid:async()=>{assert.equal(locked,true);return sends?f.after:f.initial;},
+   writerToken:async()=>{assert.equal(locked,true);tokens++;return "fixture-token-value-123456";},
+   fetcher:async()=>{assert.equal(locked,true);sends++;throw Error("fixture ambiguous");}
+  };
+  await assert.rejects(restrictedClientWriter(options)(id),/WRITER_CUSTODY_REQUIRED/);
+  assert.equal(tokens,0);
+  custody=true;
+  const run=restrictedClientWriter(options);
+  const outcome=await run(id);
+  assert.equal(outcome.transport,"uncertain");assert.equal(outcome.observation,"expected-state-observed");
+  await assert.rejects(run(id),/WRITER_ATTEMPT_ALREADY_USED/);
+  await assert.rejects(restrictedClientWriter(options)(id),/WRITER_RECONCILIATION_REQUIRED/);
+  assert.equal(tokens,1);assert.equal(sends,1);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

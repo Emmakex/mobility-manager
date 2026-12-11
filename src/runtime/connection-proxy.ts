@@ -7,7 +7,7 @@ import {X509Certificate} from "node:crypto";
 import {checkServerIdentity} from "node:tls";
 import {origin,selectRoute,validCallback,validOAuthForm,authorizationMetadata,type Route} from "./connection-routing.ts";
 const HOST=new URL(origin).host,MAX_BODY=65536,MAX_RESPONSE=4*1024*1024;
-type Config=Readonly<{callback:string;loadCa:()=>Promise<string>;web?:boolean;clientReview?:boolean}>;
+type Config=Readonly<{callback:string;loadCa:()=>Promise<string>;web?:boolean;clientReview?:boolean;staffEnrollment?:boolean}>;
 type Forward=Readonly<{route:Route;method:string;headers:IncomingHttpHeaders;body:Buffer;ca?:string}>;
 type Dispatch=(input:Forward,res:ServerResponse)=>Promise<void>;
 function reply(res:ServerResponse,status:number,error:string){
@@ -32,7 +32,7 @@ export function privateIssuerTls(ca:string){
 }
 // Preserve same-origin only on authenticated app documents, never OAuth callbacks or redirects.
 export function webReferrerPolicy(path:string,method:string,status:number,upstream:unknown){
-  return (method==="GET"||(method==="POST"&&path==="/app/clients"))&&(status===200||status===403)&&/^\/app(?:\/(dashboard|clients|opportunities|inventory|finance|users))?$/.test(path)&&upstream==="same-origin"?"same-origin":"no-referrer";
+  return (method==="GET"||(method==="POST"&&(path==="/app/clients"||path==="/app/users")))&&(status===200||status===403)&&/^\/app(?:\/(dashboard|clients|opportunities|inventory|finance|users))?$/.test(path)&&upstream==="same-origin"?"same-origin":"no-referrer";
 }
 function forward(input:Forward,res:ServerResponse,webSocket?:string):Promise<void>{
   return new Promise((resolve,reject)=>{
@@ -77,7 +77,7 @@ async function startPrivateProxy(config:Config,dispatch:Dispatch,listen:0|18086|
       for(const field of ["host","authorization","content-type","origin"]){
         if(req.rawHeaders.filter((v,i)=>i%2===0&&v.toLowerCase()===field).length>1){reply(res,400,"invalid_request");return;}
       }
-      const route=selectRoute(req.method??"",req.url??"",callback,config.web===true,config.clientReview===true);
+      const route=selectRoute(req.method??"",req.url??"",callback,config.web===true,config.clientReview===true,config.staffEnrollment===true);
       if(!route){reply(res,404,"not_found");return;}
       const method=req.method!;
       if(Number(req.headers["content-length"]??0)>MAX_BODY){reply(res,413,"body_limit");return;}
@@ -92,7 +92,7 @@ async function startPrivateProxy(config:Config,dispatch:Dispatch,listen:0|18086|
         if(route.kind!=="login"&&!validOAuthForm(route.kind,new TextDecoder("utf-8",{fatal:true}).decode(body),callback,req.headers.authorization)){reply(res,400,"invalid_request");return;}
       }
       const mcp=route.target==="mcp",web=route.target==="web";
-      const reviewPost=web&&config.clientReview===true&&method==="POST"&&route.path==="/app/clients";
+      const reviewPost=web&&method==="POST"&&((config.clientReview===true&&route.path==="/app/clients")||(config.staffEnrollment===true&&route.path==="/app/users"));
       if(reviewPost&&(req.headers.origin!==origin||req.headers["content-type"]!=="application/x-www-form-urlencoded"||req.headers["transfer-encoding"]!==undefined||body.length<1||body.length>4096)){reply(res,403,"forbidden");return;}
       if(web&&(req.headers.authorization!==undefined||(!reviewPost&&body.length!==0))){reply(res,403,"forbidden");return;}
       const names=mcp?["accept","authorization","content-type","origin","mcp-protocol-version","mcp-session-id","last-event-id"]:

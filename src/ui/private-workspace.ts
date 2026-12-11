@@ -110,13 +110,13 @@ export function source(asOf:string){
  return '<p class="source" role="status">Google Sheets · Actualizado '+escape(date)+' (Madrid) · Solo lectura</p>';
 }
 
-export function membershipDirectory(members:readonly WebMembershipView[]){
+export function membershipDirectory(members:readonly WebMembershipView[],enrollmentEnabled=false){
  const enabled=members.filter(m=>m.enabled).length;
  return '<p class="source" role="status">Política de acceso del espacio privado · Solo lectura</p>'+
  '<div class="metrics">'+metric("Cuentas configuradas",members.length,"Miembros del espacio empresarial")+metric("Habilitadas",enabled,"Según la política de acceso")+metric("Deshabilitadas",members.length-enabled,"Sin acceso al espacio")+'</div>'+
  '<section aria-labelledby="membership-title"><h2 id="membership-title">Directorio de usuarios</h2>'+
  table(["Cuenta","Referencia de identidad","Rol","Estado configurado","Módulos permitidos"],members.map(m=>[m.self?"Tu cuenta":"Cuenta configurada",m.subject,roles[m.role],m.enabled?"Habilitada":"Deshabilitada",m.modules.map(v=>labels[v]).join(", ")||"Ninguno"]),"Miembros autorizados del espacio")+'</section>'+
- '<section class="notice"><h2>Gestión de acceso</h2><p>El directorio muestra la política configurada en Mobility Manager, no el estado de las cuentas o sesiones en Keycloak. Una cuenta habilitada también necesita autenticarse correctamente.</p><p>La creación, edición, asignación de roles y desactivación de cuentas todavía no están disponibles.</p></section>';
+ '<section class="notice"><h2>Gestión de acceso</h2><p>El directorio muestra la política configurada en Mobility Manager, no el estado de las cuentas o sesiones en Keycloak. Una cuenta habilitada también necesita autenticarse correctamente.</p>'+(enrollmentEnabled?'<p>La edición y desactivación de cuentas todavía no están disponibles.</p>':'<p>La creación, edición, asignación de roles y desactivación de cuentas todavía no están disponibles.</p>')+'</section>';
 }
 
 export function clientReviewForms(csrf:string){
@@ -129,4 +129,13 @@ export function clientReviewPage(result:Awaited<ReturnType<import("../crm/client
  const o=result.outcome;
  const success=o.transport==="acknowledged"&&o.observation==="expected-state-observed";
  return '<section class="notice"><h2>'+(success?"Resultado esperado verificado":"Revisión necesaria")+'</h2><p>'+(success?"El proveedor confirmó la petición y se observó el estado esperado.":"No vuelvas a enviar la operación. Revisa el resultado registrado antes de cualquier nuevo cambio.")+'</p><p>Referencia: '+escape(o.requestId)+'</p><a href="/app/clients">Volver a Clientes</a></section>';
+}
+
+export function staffEnrollmentForm(csrf:string){
+ return '<section class="notice"><h2>Crear cuenta</h2><p>El nuevo usuario deberá cambiar su contraseña temporal y configurar la autenticación de doble factor.</p><form method="post" action="/app/users"><input type="hidden" name="action" value="create"><input type="hidden" name="csrf" value="'+escape(csrf)+'"><div class="calc-fields"><label>Nombre<input name="firstName" required maxlength="80"></label><label>Apellidos<input name="lastName" required maxlength="80"></label><label>Correo electrónico<input name="email" type="email" required maxlength="254"></label><label>Rol<select name="role" required><option value="" selected disabled>Seleccionar perfil</option>'+["admin","commercial","operator","driver","accounting","reader"].map(r=>'<option value="'+r+'">'+escape(roles[r as WebRole])+'</option>').join("")+'</select></label></div><p><button class="primary">Revisar nueva cuenta</button></p></form></section>';
+}
+export function staffEnrollmentPage(result:Awaited<ReturnType<import("../auth/staff-enrollment.ts").StaffEnrollmentController["submit"]>>){
+ if(result.kind==="review")return '<section class="notice"><h2>Revisar nueva cuenta</h2>'+table(["Campo","Valor"],[["Nombre",result.input.firstName+" "+result.input.lastName],["Correo / usuario",result.input.email],["Rol",roles[result.input.role]],["Primer acceso","Cambio de contraseña y MFA obligatorios"]],"Cuenta propuesta")+'<form method="post" action="/app/users"><input type="hidden" name="action" value="confirm"><input type="hidden" name="csrf" value="'+escape(result.csrf)+'"><button class="primary">Crear cuenta</button></form><p><a href="/app/users">Cancelar</a></p></section>';
+ if(result.kind==="review-required")return '<section class="notice"><h2>Revisión necesaria</h2><p>La operación puede haber quedado incompleta. No repitas el alta. Referencia: '+escape(result.requestId)+'</p><a href="/app/users">Volver a Usuarios</a></section>';
+ return '<section class="notice"><h2>Cuenta creada</h2><p>Entrega estas credenciales al empleado por un canal seguro. La contraseña temporal se muestra una sola vez.</p><dl><dt>Usuario</dt><dd>'+escape(result.input.email)+'</dd><dt>Contraseña temporal</dt><dd><code>'+escape(result.password)+'</code></dd><dt>Rol</dt><dd>'+escape(roles[result.input.role])+'</dd></dl><p>El empleado debe cambiar la contraseña y configurar MFA.</p><a href="/app/users">Volver a Usuarios</a></section>';
 }

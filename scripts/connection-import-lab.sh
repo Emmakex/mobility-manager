@@ -50,3 +50,5 @@ fi
 grep -Fx MOBILITY_PRIVATE_CONNECTION_CHECK_FAILED_STAGE=ADMIN_READ "$HOME/.mobility-pre-enrollment-backup-test.log"
 bash scripts/backup-private-identity.sh lab enrolled
 echo MOBILITY_POST_ENROLLMENT_RECOVERY_LAB_OK
+# Run permission mutation checks only after the existing recovery lab, on disposable CI infrastructure.
+python3 scripts/check-staff-delegation-lab.py

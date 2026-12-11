@@ -21,13 +21,27 @@ export type WebPrincipal=Readonly<{subject:string;workspaceId:"mobility-owner";r
 export type WebMembershipView=Readonly<{subject:string;role:WebRole;enabled:boolean;self:boolean;modules:readonly WebModule[]}>;
 export class WebAccessPolicy{
  #owner:string;#members=new Map<string,z.infer<typeof membership>>();
- constructor(input:unknown){
+ readonly #loadStaff?:()=>unknown;
+ constructor(input:unknown,loadStaff?:()=>unknown){
+   this.#loadStaff=loadStaff;
    const c=config.parse(input);this.#owner=c.ownerSubject;
    for(const m of c.members){
      if(this.#members.has(m.subject)||((m.role==="owner")!==(m.subject===this.#owner)))throw Error("INVALID_MEMBERSHIP");
      this.#members.set(m.subject,Object.freeze({...m}));
    }
    if(!this.#members.get(this.#owner)?.enabled)throw Error("OWNER_REQUIRED");
+ }
+ // A trusted read-only staff store supplies additions. It can never override
+ // the bootstrap owner or any statically configured member. Fail closed for
+ // dynamic members if custody/validation fails, preserving bootstrap access.
+ #effective(){
+   if(!this.#loadStaff)return this.#members;
+   try{
+     const staff=z.array(membership.extend({role:z.enum(["admin","commercial","operator","driver","accounting","reader"])})).max(99).parse(this.#loadStaff());
+     const result=new Map(this.#members);
+     for(const m of staff){if(result.has(m.subject)||result.size>=100)throw Error("STAFF_MEMBERSHIP_CONFLICT");result.set(m.subject,Object.freeze({...m}));}
+     return result;
+   }catch{return this.#members;}
  }
  // Only a trusted provider adapter may produce this introspection response.
  // Unverified browser JWTs or caller-submitted role claims must never reach this method.
@@ -36,12 +50,12 @@ export class WebAccessPolicy{
    if(!c.success||!Number.isFinite(now)||c.data.exp*1000<=now||(c.data.nbf!==undefined&&c.data.nbf*1000>now))return null;
    const scopes=c.data.scope.split(" ");
    if(!scopes.includes("openid")||scopes.some(s=>!["openid","profile","email"].includes(s)))return null;
-   const m=this.#members.get(c.data.sub);
+   const m=this.#effective().get(c.data.sub);
    if(!m?.enabled)return null;
    return Object.freeze({subject:m.subject,workspaceId:"mobility-owner",role:m.role,expiresAt:c.data.exp*1000});
  }
  permits(p:WebPrincipal,module:WebModule,now=Date.now()){
-   const m=this.#members.get(p.subject);
+   const m=this.#effective().get(p.subject);
    return p.workspaceId==="mobility-owner"&&p.expiresAt>now&&m?.enabled===true&&m.role===p.role&&roles[m.role].includes(module);
  }
  modules(p:WebPrincipal,now=Date.now()){return WEB_MODULES.filter(m=>this.permits(p,m,now));}
@@ -49,7 +63,7 @@ export class WebAccessPolicy{
  // No credentials, claims, names, email, sessions or provider administration.
  membershipDirectory(p:WebPrincipal,now=Date.now()):readonly WebMembershipView[]{
    if(!this.permits(p,"users",now)||p.role!=="owner"||p.subject!==this.#owner)throw Error("MEMBERSHIP_DIRECTORY_DENIED");
-   return Object.freeze([...this.#members.values()].sort((a,b)=>a.subject===this.#owner?-1:b.subject===this.#owner?1:a.subject.localeCompare(b.subject)).map(m=>Object.freeze({
+   return Object.freeze([...this.#effective().values()].sort((a,b)=>a.subject===this.#owner?-1:b.subject===this.#owner?1:a.subject.localeCompare(b.subject)).map(m=>Object.freeze({
      subject:m.subject,role:m.role,enabled:m.enabled,self:m.subject===p.subject,
      modules:Object.freeze(m.enabled?WEB_MODULES.filter(v=>roles[m.role].includes(v)):[])
    })));

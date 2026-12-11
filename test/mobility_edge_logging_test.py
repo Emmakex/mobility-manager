@@ -1,5 +1,7 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 import copy
+import json
+import subprocess
 import pathlib
 import sys
 import unittest
@@ -8,7 +10,44 @@ m=SourceFileLoader("edge_logging",str(pathlib.Path(__file__).resolve().parents[1
 def fixture(skip=True):
     branch={"match":[{"path":sorted(m.PATHS)}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"vars","log_skip":skip}]},{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"unix//etc/caddy/sites/.mobility-gateway.sock"}]}]}]}]}
     return {"apps":{"http":{"servers":{"srv":{"logs":{"logger_names":{"other.example":["log0"]}},"routes":[{"match":[{"host":[m.HOST]}],"handle":[{"handler":"subroute","routes":[{"handle":[{"handler":"subroute","routes":[branch]}]}]}]},{"match":[{"host":["other.example"]}],"handle":[{"handler":"static_response","body":"fixture"}]}]}}}}}
+def review_fixture():
+    x = fixture()
+    routes = x["apps"]["http"]["servers"]["srv"]["routes"][0]["handle"][0]["routes"][0]["handle"][0]["routes"]
+    general = routes[0]
+    general["handle"][0]["routes"][1]["handle"][0]["transport"] = {"protocol":"http", "dial_timeout":3_000_000_000, "response_header_timeout":30_000_000_000}
+    review = copy.deepcopy(general)
+    review["match"] = [{"path":["/app/clients"],"method":["POST"]}]
+    review["handle"][0]["routes"][1]["handle"][0]["transport"]["response_header_timeout"] = 190_000_000_000
+    routes.insert(0, review)
+    return x, routes
 class Scope(unittest.TestCase):
+    def test_review_digest_and_legacy_mode(self):
+        x, _ = review_fixture()
+        self.assertEqual(m.inspect(fixture(),True),m.inspect(copy.deepcopy(x),True,True))
+        with self.assertRaises(ValueError): m.inspect(x,True)
+    def test_review_rejects_bad_match_logging_target_and_timeout(self):
+        for fault in ("method","path","skip","target","review_timeout","general_timeout","order"):
+            x, routes = review_fixture()
+            branch = routes[0]
+            proxy = branch["handle"][0]["routes"][1]["handle"][0]
+            if fault == "method": branch["match"][0]["method"] = ["GET","POST"]
+            if fault == "path": branch["match"][0]["path"] = ["/app/*"]
+            if fault == "skip": branch["handle"][0]["routes"][0]["handle"][0]["log_skip"] = False
+            if fault == "target": proxy["upstreams"][0]["dial"] = "127.0.0.1:8080"
+            if fault == "review_timeout": proxy["transport"]["response_header_timeout"] = 30_000_000_000
+            if fault == "general_timeout": routes[1]["handle"][0]["routes"][1]["handle"][0]["transport"]["response_header_timeout"] = 190_000_000_000
+            if fault == "order": routes.reverse()
+            with self.subTest(fault=fault), self.assertRaises(ValueError): m.inspect(x,True,True)
+    def test_actual_caddy_review_adapter(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        def adapt(name):
+            source = (root / "deploy/edge" / name).read_text()
+            result = subprocess.run(["docker","run","--rm","-i","--network","none","--entrypoint","caddy","caddy:2.11.7","adapt","--config","-","--adapter","caddyfile"], input=source, text=True, capture_output=True, check=True, timeout=120)
+            return json.loads(result.stdout)
+        before = adapt("mobility-private-only.caddy")
+        after = adapt("mobility-private-review.caddy")
+        self.assertEqual(m.inspect(before,True),m.inspect(after,True,True))
+
     def test_digest_ignores_only_mobility(self):
         before=fixture(False);after=fixture(True)
         self.assertEqual(m.inspect(before,False),m.inspect(after,True))

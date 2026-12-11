@@ -31,19 +31,27 @@ def first_handler(routes):
         return first_handler(h.get("routes", []))
     return h
 
-def connection_route(routes):
+def connection_route(routes, review=False):
     # Follow the first unconditional route wrapper produced by the Caddyfile route directive.
     require(isinstance(routes, list) and routes)
     first = routes[0]
     match = first.get("match")
     if match:
+        if review:
+            require(match == [{"path": ["/app/clients"], "method": ["POST"]}])
+            require(len(routes) >= 2)
+            general = routes[1]
+            match = general.get("match", [])
+            require(len(match) == 1 and set(match[0]) == {"path"} and set(match[0]["path"]) == PATHS)
+            return [first, general]
         require(len(match) == 1 and set(match[0]) == {"path"} and set(match[0]["path"]) == PATHS)
-        return first
+        return [first]
     handlers = first.get("handle", [])
     require(len(handlers) == 1 and handlers[0].get("handler") == "subroute")
-    return connection_route(handlers[0].get("routes", []))
+    return connection_route(handlers[0].get("routes", []), review)
 
-def inspect(config, candidate):
+def inspect(config, candidate, review=False):
+    require(not review or candidate)
     servers = config["apps"]["http"]["servers"]
     found = []
     for server in servers.values():
@@ -57,33 +65,38 @@ def inspect(config, candidate):
     if candidate:
         handlers = route.get("handle", [])
         require(len(handlers) == 1 and handlers[0].get("handler") == "subroute")
-        connection = connection_route(handlers[0].get("routes", []))
-        h = connection.get("handle", [])
-        require(h)
-        first = h[0]
-        if first.get("handler") == "subroute":
-            first = first_handler(first.get("routes", []))
-        require(first == {"handler": "vars", "log_skip": True})
-        # The exact connection branch must terminate at the fixed existing socket.
-        def walk(v):
-            if isinstance(v, dict):
-                yield v
-                for item in v.values():
-                    yield from walk(item)
-            elif isinstance(v, list):
-                for item in v:
-                    yield from walk(item)
-        nodes = list(walk(connection))
-        require(not any(n.get("handler") == "vars" and "log_skip" in n and n["log_skip"] is not True for n in nodes))
-        proxies = [n for n in nodes if n.get("handler") == "reverse_proxy"]
-        require(len(proxies) == 1 and proxies[0].get("upstreams") == [{"dial":"unix//etc/caddy/sites/.mobility-gateway.sock"}])
+        connections = connection_route(handlers[0].get("routes", []), review)
+        for index, connection in enumerate(connections):
+            h = connection.get("handle", [])
+            require(h)
+            first = h[0]
+            if first.get("handler") == "subroute":
+                first = first_handler(first.get("routes", []))
+            require(first == {"handler": "vars", "log_skip": True})
+            # Both branches must terminate at the fixed existing socket.
+            def walk(v):
+                if isinstance(v, dict):
+                    yield v
+                    for item in v.values():
+                        yield from walk(item)
+                elif isinstance(v, list):
+                    for item in v:
+                        yield from walk(item)
+            nodes = list(walk(connection))
+            require(not any(n.get("handler") == "vars" and "log_skip" in n and n["log_skip"] is not True for n in nodes))
+            proxies = [n for n in nodes if n.get("handler") == "reverse_proxy"]
+            require(len(proxies) == 1 and proxies[0].get("upstreams") == [{"dial":"unix//etc/caddy/sites/.mobility-gateway.sock"}])
+            if review:
+                transport = proxies[0].get("transport", {})
+                require(transport.get("protocol") == "http" and transport.get("dial_timeout") == 3_000_000_000)
+                require(transport.get("response_header_timeout") == (190 if index == 0 else 30) * 1_000_000_000)
     del routes[i]
     return hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 if __name__ == "__main__":
     try:
-        require(len(sys.argv) == 2 and sys.argv[1] in ("baseline", "candidate"))
-        print(inspect(json.load(sys.stdin), sys.argv[1] == "candidate"))
+        require(len(sys.argv) == 2 and sys.argv[1] in ("baseline", "candidate", "review"))
+        print(inspect(json.load(sys.stdin), sys.argv[1] != "baseline", sys.argv[1] == "review"))
     except Exception:
         print("MOBILITY_EDGE_SCOPE_CHECK_FAILED", file=sys.stderr)
         sys.exit(1)

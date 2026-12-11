@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 [[ "$(git rev-parse HEAD)" == "$COMMIT" && -z "$(git status --porcelain --untracked-files=no)" ]] || fail CHECKOUT_MISMATCH
 curl -fsS --max-time 25 "https://api.github.com/repos/Emmakex/mobility-manager/actions/runs/$3" |
- python3 -c 'import json,sys;r=json.load(sys.stdin);assert r["head_sha"]==sys.argv[1] and r["status"]=="completed" and r["conclusion"]=="success" and r["event"]=="push" and r["head_branch"]=="main";print("MOBILITY_POST_MERGE_CI_OK")' "$COMMIT"
+ python3 -c 'import json,sys;r=json.load(sys.stdin);ok=r["head_sha"]==sys.argv[1] and r["status"]=="completed" and r["conclusion"]=="success" and r["event"]=="push" and r["head_branch"]=="main";sys.exit("MOBILITY_POST_MERGE_CI_BLOCKED") if not ok else print("MOBILITY_POST_MERGE_CI_OK")' "$COMMIT"
 git diff --exit-code c46c4b8f2f28321194e7f5418fde65b47b5b3d8f "$COMMIT" -- src deploy package.json package-lock.json
 WORK="$(mktemp -d "$HOME/mobility-review-install.XXXXXXXX")"
 trap 'rm -rf -- "$WORK"' EXIT
@@ -69,7 +69,7 @@ boundary(){
  [[ "$(http -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$URL/mcp")" == 401 ]] || return 1
  python3 "$REPO/scripts/check-private-proxy.py" --unix || return 1
 }
-digest(){ docker exec "$EDGE" caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile 2>/dev/null | python3 "$REPO/scripts/check-mobility-edge-logging.py" "$1"; }
+digest(){ docker exec "$EDGE" caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile 2>/dev/null | python3 "$REPO/scripts/check-mobility-edge-logging.py" "$1-groups"; }
 validate(){ docker exec "$EDGE" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; }
 reload(){ docker exec "$EDGE" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; }
 replace_site(){
@@ -191,18 +191,20 @@ start_web review
 [[ -S /run/mobility-owner-session.sock && ! -L /run/mobility-owner-session.sock && "$(stat -c '%U:%G:%a' /run/mobility-owner-session.sock)" == root:mobility-writer:660 ]] || fail OWNER_SOCKET_CUSTODY
 closed
 echo MOBILITY_PRIVATE_WEB_INTEGRATED
-cmp -s "$SITE" "$BACKUP/site.before"
-replace_site "$EDGE_NEW"
-digest review > "$BACKUP/edge.after.digest"
-cmp -s "$BACKUP/edge.digest" "$BACKUP/edge.after.digest"
-validate; reload
-boundary
+cmp -s "$SITE" "$BACKUP/site.before" || fail SITE_CHANGED_DURING_INTEGRATION
+replace_site "$EDGE_NEW" || fail SITE_REPLACEMENT
+digest review > "$BACKUP/edge.after.digest" || fail EDGE_ADAPTATION
+cmp -s "$BACKUP/edge.digest" "$BACKUP/edge.after.digest" || fail EDGE_SCOPE_MISMATCH
+echo MOBILITY_EDGE_SCOPE_EQUIVALENT
+validate || fail EDGE_VALIDATION
+reload || fail EDGE_RELOAD
+boundary || fail POST_RELOAD_BOUNDARY
 for origin in "$URL" https://invalid.example; do
  [[ "$(http -H "Origin: $origin" -H 'Content-Type: application/x-www-form-urlencoded' --data 'probe=denied' "$URL/app/clients")" == 403 ]] || fail UNAUTHENTICATED_POST
 done
 [[ -z "$(ss -H -ltn 'sport = :18086 or sport = :18087')" ]] || fail OLD_TCP_LISTENERS
 snapshot > "$BACKUP/services.after"
-cmp -s "$BACKUP/services.before" "$BACKUP/services.after"
+cmp -s "$BACKUP/services.before" "$BACKUP/services.after" || fail SERVICE_SNAPSHOT_MISMATCH
 [[ "$(stat -c '%U:%G:%a' /var/lib/mobility-client-journal)" == root:root:700 && "$(stat -c '%U:%G:%a:%s' /etc/mobility-writer/journal-aes256.key)" == root:root:600:32 ]] || fail JOURNAL_CUSTODY
 closed
 CHANGED=0

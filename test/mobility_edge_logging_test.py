@@ -48,6 +48,82 @@ class Scope(unittest.TestCase):
         after = adapt("mobility-private-review.caddy")
         self.assertEqual(m.inspect(before,True),m.inspect(after,True,True))
 
+    def test_generated_group_equivalence_is_opt_in(self):
+        def grouped(labels):
+            x = fixture()
+            other = x["apps"]["http"]["servers"]["srv"]["routes"][1]
+            other["handle"] = [{"handler":"subroute","routes":[
+                {"group": label, "match":[{"path":[f"/{i}"]}],
+                 "handle":[{"handler":"static_response","body":str(i)}]}
+                for i, label in enumerate(labels)]}]
+            return x
+        a = grouped(["group8","group8","group9"])
+        b = grouped(["group18","group18","group19"])
+        raw = lambda x: m.inspect(copy.deepcopy(x),True)
+        canonical = lambda x: m.inspect(copy.deepcopy(x),True,normalize_groups=True)
+        self.assertNotEqual(raw(a),raw(b))
+        self.assertEqual(canonical(a),canonical(b))
+        for labels in (["group18","group19","group19"],
+                       ["group18","group18","group18"],
+                       ["group18","group19","group20"],
+                       ["group18","group18","custom"]):
+            with self.subTest(labels=labels):
+                self.assertNotEqual(canonical(a),canonical(grouped(labels)))
+        for mutation in ("body", "order", "logger", "group_removed", "handler_group"):
+            x = copy.deepcopy(b)
+            server = x["apps"]["http"]["servers"]["srv"]
+            routes = server["routes"][1]["handle"][0]["routes"]
+            if mutation == "body": routes[0]["handle"][0]["body"] = "changed"
+            if mutation == "order": routes.reverse()
+            if mutation == "logger": server["logs"] = {}
+            if mutation == "group_removed": del routes[0]["group"]
+            if mutation == "handler_group": routes[0]["handle"][0]["group"] = "group18"
+            with self.subTest(mutation=mutation):
+                self.assertNotEqual(canonical(a),canonical(x))
+
+    def test_group_mapping_preserves_cross_subroute_partition(self):
+        def build(labels):
+            x = fixture()
+            other = x["apps"]["http"]["servers"]["srv"]["routes"][1]
+            other["handle"] = [
+                {"handler":"subroute","routes":[{"group": label,
+                 "handle":[{"handler":"static_response","body":str(i)}]}]}
+                for i, label in enumerate(labels)]
+            return x
+        digest = lambda labels: m.inspect(build(labels),True,normalize_groups=True)
+        self.assertEqual(digest(["group7","group7"]),digest(["group99","group99"]))
+        self.assertNotEqual(digest(["group7","group7"]),digest(["group99","group100"]))
+
+    def test_actual_multisite_adapter_group_equivalence(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        other = """
+z-other.example {
+    route {
+        handle /a {
+            respond "a"
+        }
+        handle /b {
+            respond "b"
+        }
+        handle {
+            respond "fallback"
+        }
+    }
+}
+"""
+        def adapt(name, suffix=other):
+            source = (root / "deploy/edge" / name).read_text() + suffix
+            result = subprocess.run(["docker","run","--rm","-i","--network","none","--entrypoint","caddy","caddy:2.11.7","adapt","--config","-","--adapter","caddyfile"], input=source, text=True, capture_output=True, check=True, timeout=120)
+            return json.loads(result.stdout)
+        before = adapt("mobility-private-only.caddy")
+        after = adapt("mobility-private-review.caddy")
+        self.assertEqual(m.inspect(before,True,normalize_groups=True),
+                         m.inspect(after,True,True,normalize_groups=True))
+        before = adapt("mobility-private-only.caddy")
+        changed = adapt("mobility-private-review.caddy",other.replace('respond "a"','respond "changed"'))
+        self.assertNotEqual(m.inspect(before,True,normalize_groups=True),
+                            m.inspect(changed,True,True,normalize_groups=True))
+
     def test_digest_ignores_only_mobility(self):
         before=fixture(False);after=fixture(True)
         self.assertEqual(m.inspect(before,False),m.inspect(after,True))

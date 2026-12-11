@@ -2,7 +2,7 @@
 """Offline staged-window orchestration test: fake gcloud and sleep, real policy helpers.
 No credentials, cloud network, real wait or real identity changes.
 """
-import json,os,pathlib,pty,select,shutil,subprocess,tempfile,time,unittest,errno
+import json,os,pathlib,pty,select,shutil,subprocess,tempfile,time,unittest,errno,re
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 IDENTITY={"issuer":"https://mobility-issuer.kairoseth.com/realms/mobility-workload","audience":"mobility-google-wif-writer","clientId":"mobility-writer-workload","subject":"12345678-1234-1234-1234-123456789abc","jwks":{"keys":[]}}
 MOCK='''#!/usr/bin/env python3
@@ -113,9 +113,23 @@ class StagedWindow(unittest.TestCase):
                 self.assertEqual(events,["grant","wait","enable-account","enable-provider","disable-provider","disable-account","revoke"])
                 self.assertTrue(closed)
                 self.assertIn(b"ACCOUNT_OPERATOR_WAITING_FOR_CLOSE",output)
+                handoff=re.search(rb"COPY_TO_OVH: bash scripts/run-local-writer-pilot.sh --authorize-account-only 123456789 ([0-9]+) ([0-9]+)",output)
+                self.assertIsNotNone(handoff)
+                opened,deadline=map(int,handoff.groups())
+                self.assertGreaterEqual(deadline-opened,120)
+                self.assertLessEqual(deadline-opened,180)
                 self.assertIn(b"CLOUD_ACCOUNT_WINDOW_CLOSED_BY_INPUT",output)
                 self.assertIn(b"ACCOUNT_OPERATOR_WAIT_ELAPSED_SECONDS=",output)
                 self.assertEqual(result["readbacks"],2 if readback=="stale-once" else 1)
+    def test_local_rejects_stale_future_or_excessive_handoff_before_host_preflight(self):
+        now=int(time.time())
+        for opened,deadline in ((now-300,now-130),(now+10,now+180),(now-1,now+300),(now-60,now+60)):
+            result=subprocess.run(["bash",str(ROOT/"scripts/run-local-writer-pilot.sh"),"--authorize-account-only","123456789",str(opened),str(deadline)],capture_output=True,timeout=5)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn(b"ACCOUNT_WINDOW_TIMING_REJECTED",result.stderr)
+        result=subprocess.run(["bash",str(ROOT/"scripts/run-local-writer-pilot.sh"),"--authorize-account-only","123456789"],capture_output=True,timeout=5)
+        self.assertNotEqual(result.returncode,0)
+        self.assertNotIn(b"MOBILITY_WRITER_ROLLBACK_ARMED",result.stdout)
     def test_wait_precedes_activation_and_close(self): self.exercise(False)
     def test_queued_input_closes_without_extending_window(self): self.exercise(False,queued_input=True)
     def test_failed_wait_never_activates_and_revokes(self): self.exercise(True)

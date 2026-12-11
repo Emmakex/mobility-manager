@@ -204,6 +204,13 @@ REMAINING="$(( WINDOW_SECONDS - (SECONDS - ACTIVATION_START) ))"
 echo CLOUD_ACCOUNT_WINDOW_OPEN
 echo "ACCOUNT_OPERATOR_WINDOW_REMAINING_SECONDS=$REMAINING"
 echo "Run OVH only while this terminal is waiting after CLOUD_ACCOUNT_WINDOW_OPEN. Do not type here until OVH finishes. Any complete input line closes immediately."
+# Operator handoff is timing evidence only, not a signed cloud authorization.
+# Generate a fresh command only after provider readback; never extend the window.
+OPEN_EPOCH="$(date +%s)"
+DEADLINE_EPOCH="$(( OPEN_EPOCH + REMAINING - 2 ))"
+echo "ACCOUNT_WINDOW_OPEN_EPOCH=$OPEN_EPOCH"
+echo "ACCOUNT_WINDOW_DEADLINE_EPOCH=$DEADLINE_EPOCH"
+echo "COPY_TO_OVH: bash scripts/run-local-writer-pilot.sh --authorize-account-only $NUMBER $OPEN_EPOCH $DEADLINE_EPOCH"
 echo ACCOUNT_OPERATOR_WAITING_FOR_CLOSE
 WAIT_STARTED="$SECONDS"
 if read -r -t "$REMAINING" _; then

@@ -3,6 +3,7 @@
 """Inspect adapted Caddy JSON locally; emit only a non-Mobility configuration digest."""
 import hashlib
 import json
+import re
 import sys
 
 HOST = "mobility.kairoseth.com"
@@ -50,7 +51,36 @@ def connection_route(routes, review=False):
     require(len(handlers) == 1 and handlers[0].get("handler") == "subroute")
     return connection_route(handlers[0].get("routes", []), review)
 
-def inspect(config, candidate, review=False):
+def canonicalize_route_groups(servers):
+    """Rename only generated HTTP route groups, preserving their global partition.
+
+    Traverse server names in sorted order and route/handler arrays in their
+    original order. Never discard groups, sort routes or rewrite arbitrary
+    handler fields. Non-generated group names and every other field stay exact.
+    """
+    names = {}
+
+    def visit_routes(routes):
+        require(isinstance(routes, list))
+        for route in routes:
+            require(isinstance(route, dict))
+            group = route.get("group")
+            if isinstance(group, str) and re.fullmatch(r"group[0-9]+", group):
+                if group not in names:
+                    names[group] = "group" + str(len(names))
+                route["group"] = names[group]
+            for handler in route.get("handle", []):
+                if isinstance(handler, dict) and handler.get("handler") == "subroute":
+                    visit_routes(handler.get("routes", []))
+                    visit_routes(handler.get("errors", {}).get("routes", []))
+
+    for name in sorted(servers):
+        server = servers[name]
+        visit_routes(server.get("routes", []))
+        visit_routes(server.get("errors", {}).get("routes", []))
+
+
+def inspect(config, candidate, review=False, normalize_groups=False):
     require(not review or candidate)
     servers = config["apps"]["http"]["servers"]
     found = []
@@ -91,12 +121,19 @@ def inspect(config, candidate, review=False):
                 require(transport.get("protocol") == "http" and transport.get("dial_timeout") == 3_000_000_000)
                 require(transport.get("response_header_timeout") == (190 if index == 0 else 30) * 1_000_000_000)
     del routes[i]
+    if normalize_groups:
+        canonicalize_route_groups(servers)
     return hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 if __name__ == "__main__":
     try:
-        require(len(sys.argv) == 2 and sys.argv[1] in ("baseline", "candidate", "review"))
-        print(inspect(json.load(sys.stdin), sys.argv[1] != "baseline", sys.argv[1] == "review"))
+        require(len(sys.argv) == 2 and sys.argv[1] in (
+            "baseline", "candidate", "review", "candidate-groups", "review-groups"
+        ))
+        mode = sys.argv[1]
+        print(inspect(json.load(sys.stdin), mode != "baseline",
+                      mode in ("review", "review-groups"),
+                      normalize_groups=mode.endswith("-groups")))
     except Exception:
         print("MOBILITY_EDGE_SCOPE_CHECK_FAILED", file=sys.stderr)
         sys.exit(1)

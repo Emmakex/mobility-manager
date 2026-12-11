@@ -1,0 +1,30 @@
+[Unit]
+Description=Mobility validated client grid read-only worker
+Requires=mobility-client-grid.socket
+After=mobility-client-grid.socket network-online.target docker.service
+Wants=network-online.target
+[Service]
+Type=simple
+User=mobility-runtime
+Group=mobility-runtime
+WorkingDirectory=/opt/mobility-client-writer/app
+EnvironmentFile=/etc/mobility-runtime/runtime.env
+ExecStart=/opt/mobility-runtime/node/bin/node --dns-result-order=ipv4first --experimental-strip-types /opt/mobility-client-writer/app/src/runtime/client-grid-runtime.ts
+Restart=no
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+LimitCORE=0
+MemoryMax=384M
+TasksMax=64

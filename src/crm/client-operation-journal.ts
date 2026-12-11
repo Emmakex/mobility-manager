@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // 10C.2 candidate. Encrypted immutable local journal; no remote auth or writer.
 // Only trusted application code may supply identity, clock and snapshot callbacks.
-import {constants,openSync,closeSync,readSync,writeFileSync,fsyncSync,fstatSync,lstatSync,linkSync,unlinkSync,realpathSync,readdirSync} from "node:fs";
+import {constants,openSync,closeSync,readSync,writeFileSync,fsyncSync,fstatSync,lstatSync,linkSync,unlinkSync,realpathSync,readdirSync,type Stats} from "node:fs";
 import {join,isAbsolute} from "node:path";
 import {randomUUID,randomBytes,createCipheriv,createDecipheriv,createHash} from "node:crypto";
 import {z} from "zod";
@@ -173,7 +173,7 @@ export class ClientOperationJournal{
      if(names.length>100000)throw Error();
      const groups=new Map<string,Set<string>>();
      const signatures=new Map<string,string>();
-     const signature=(s:ReturnType<typeof lstatSync>)=>[s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs,s.mode,s.uid,s.nlink].join(":");
+     const signature=(s:Stats)=>[s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs,s.mode,s.uid,s.nlink].join(":");
      for(const name of names){
        const m=/^([0-9a-fA-F-]{36})\.(plan|review|claim|write-approval|write-intent|write-outcome)$/.exec(name);
        if(!m)throw Error();

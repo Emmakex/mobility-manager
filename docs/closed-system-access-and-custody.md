@@ -75,3 +75,8 @@ The internal restricted-client-writer candidate composes the already reviewed ex
 ## 10C.15 — Private review worker boundary
 
 PR #44 merged at 4840ecc after all five CI jobs passed. The candidate Unix HTTP review worker accepts only bounded begin/submit messages and an opaque session handle, rejects supplied identity/role claims and requires a trusted owner resolver and current matching owner. Only a fixed route, no TCP, no credential/error payload logging by the worker. A socket alone does not establish authentication: the future production service needs restrictive filesystem permissions, a trusted independent live session resolver, CSRF-preserving web adapter and a controller that composes the restricted writer rather than the lab executor. No systemd unit, production listener, token resolver or production controller wired here. Synthetic tests only. Google Sheets remains the current authoritative store; external edits must be excluded before a real write, and ambiguous journal outcomes must be reconciled. No live permissions or writes.
+
+
+## 10C.16 — Web review adapter candidate
+
+The web review port accepts an asynchronous begin operation and a narrow presentation result. A bounded Unix HTTP adapter forwards opaque session handles and forms, validates responses, does not retry and rechecks the owner. The worker strips internal plan metadata; unavailable review service leaves GET in read-only mode, while ambiguous POST failure explicitly warns not to repeat. The existing lab controller remains compatible; production runtime is unchanged. The production session authority, restrictive socket ownership, real restricted-writer composition and external editor exclusion remain unimplemented gates. No IAM changes, deployment or CRM writes.

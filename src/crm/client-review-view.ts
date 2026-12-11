@@ -8,7 +8,9 @@ const view=z.discriminatedUnion("kind",[
  z.object({kind:z.literal("review"),csrf:reviewNonce,plan:z.object({changes:z.array(change).min(1).max(4)})}),
  z.object({kind:z.literal("outcome"),outcome:z.object({requestId:z.string().uuid(),transport:z.enum(["acknowledged","uncertain"]),observation:z.enum(["expected-state-observed","prior-state-observed","conflict","unavailable"])})})
 ]);
-export type ClientReviewView=z.infer<typeof view>;
+export type ClientReviewView=
+ | {kind:"review";csrf:string;plan:{changes:{field:string;before:string|null;after:string}[]}}
+ | Extract<z.infer<typeof view>,{kind:"outcome"}>;
 export function parseClientReviewView(raw:unknown):ClientReviewView{return view.parse(raw);}
 export type ClientReviewPort={
  begin:(p:WebPrincipal,session:string)=>string|Promise<string>;

@@ -20,7 +20,7 @@ type Options={
 export function createClientReviewWorker(o:Options){
  let busy=false;
  const now=o.now??Date.now;
- return createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:4096},(req,res)=>{
+ const server=createServer({requestTimeout:10000,maxHeaderSize:4096},(req,res)=>{
   const send=(status:number,value:unknown)=>{
    if(res.destroyed||res.writableEnded)return;
    const body=JSON.stringify(value);
@@ -59,4 +59,6 @@ export function createClientReviewWorker(o:Options){
    finally{clearTimeout(timer);busy=false;}
   })();
  });
+ server.headersTimeout=5000;
+ return server;
 }

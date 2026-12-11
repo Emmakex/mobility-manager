@@ -120,6 +120,9 @@ class StagedWindow(unittest.TestCase):
                 self.assertLessEqual(deadline-opened,180)
                 self.assertIn(b"CLOUD_ACCOUNT_WINDOW_CLOSED_BY_INPUT",output)
                 self.assertIn(b"ACCOUNT_OPERATOR_WAIT_ELAPSED_SECONDS=",output)
+                self.assertIn(b"CLOUD_ACCOUNT_NORMAL_CLOSE_STARTED",output)
+                self.assertIn(b"CLOUD_ACCOUNT_NORMAL_CLOSE_VERIFIED",output)
+                self.assertEqual(output.count(b"CLOUD_ACCOUNT_WINDOW_CLOSED\r\n"),1)
                 self.assertEqual(result["readbacks"],2 if readback=="stale-once" else 1)
     def test_local_rejects_stale_future_or_excessive_handoff_before_host_preflight(self):
         now=int(time.time())

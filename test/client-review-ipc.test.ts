@@ -47,7 +47,7 @@ test("isolated Unix review worker rejects caller claims, invalid sessions and no
   const adapter=createClientReviewSocketAdapter(socketPath);
   principal={...principal!,expiresAt:Date.now()+60000};
   assert.equal(await adapter.begin(principal,session),"b".repeat(43));
-  await assert.rejects(adapter.begin({...principal,role:"reader"},session),/OWNER_REQUIRED/);
+  await assert.rejects(async()=>adapter.begin({...principal!,role:"reader"},session),/OWNER_REQUIRED/);
   await assert.rejects(adapter.submit("fixture",session,async()=>principal),/REVIEW_IPC_UNAVAILABLE/);
   assert.equal(begins,2);assert.equal(submits,2);
  }finally{

@@ -68,7 +68,7 @@ test("restricted writer requires custody, blocks ambiguous journal and allows on
   let tokens=0,sends=0,locked=false,custody=false;
   const options={
    journal,now:()=>ms,workbookId:"fixture_workbook_123456789",
-   currentOwner:async()=>({subject:owner,workspaceId:"mobility-owner",role:"owner" as const,expiresAt:ms+120000}),
+   currentOwner:async()=>({subject:owner,workspaceId:"mobility-owner" as const,role:"owner" as const,expiresAt:ms+120000}),
    withExclusiveWriter:async<T>(fn:()=>Promise<T>)=>{assert.equal(locked,false);locked=true;try{return await fn();}finally{locked=false;}},
    verifyCustody:async()=>{assert.equal(locked,true);return custody;},
    readGrid:async()=>{assert.equal(locked,true);return sends?f.after:f.initial;},

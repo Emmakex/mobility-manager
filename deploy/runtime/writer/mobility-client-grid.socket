@@ -1,0 +1,10 @@
+[Unit]
+Description=Mobility writer-only validated client grid
+[Socket]
+ListenStream=/run/mobility-client-grid.sock
+SocketUser=root
+SocketGroup=mobility-writer
+SocketMode=0660
+RemoveOnStop=yes
+Backlog=8
+Service=mobility-client-grid.service

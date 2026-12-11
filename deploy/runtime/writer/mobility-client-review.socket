@@ -1,0 +1,11 @@
+# No Install section: manually start for a separately authorized window only.
+[Unit]
+Description=Mobility supervised client review socket
+[Socket]
+ListenStream=/run/mobility-client-review.sock
+SocketUser=root
+SocketGroup=mobility-web
+SocketMode=0660
+RemoveOnStop=yes
+Backlog=8
+Service=mobility-client-review.service

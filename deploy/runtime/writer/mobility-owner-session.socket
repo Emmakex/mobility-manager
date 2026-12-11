@@ -1,0 +1,12 @@
+# Explicitly staged, never publicly routed.
+[Unit]
+Description=Mobility private owner session authority
+[Socket]
+ListenStream=/run/mobility-owner-session.sock
+FileDescriptorName=owner-session
+SocketUser=root
+SocketGroup=mobility-writer
+SocketMode=0660
+RemoveOnStop=yes
+Backlog=16
+Service=mobility-private-web.service

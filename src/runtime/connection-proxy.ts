@@ -51,7 +51,7 @@ function forward(input:Forward,res:ServerResponse,webSocket?:string):Promise<voi
       up.on("error",reject);up.on("aborted",()=>reject(Error("RESPONSE_ABORTED")));up.on("end",resolve);
       up.pipe(res);
     };
-    const opts={hostname:"127.0.0.1",method:input.method,path:input.route.path,headers:input.headers,agent:false as const,signal:AbortSignal.timeout(15000)};
+    const opts={hostname:"127.0.0.1",method:input.method,path:input.route.path,headers:input.headers,agent:false as const,signal:AbortSignal.timeout(input.route.target==="web"&&input.route.path==="/app/clients"&&input.method==="POST"?180000:15000)};
     const req=input.route.target==="mcp"?httpRequest({...opts,port:18083},callback):input.route.target==="web"?httpRequest(webSocket?{...opts,socketPath:webSocket}:{...opts,port:18087},callback):httpsRequest({...opts,port:18446,...privateIssuerTls(input.ca??"")},callback);
     req.on("error",reject);
     res.once("close",()=>{req.destroy();resolve();});

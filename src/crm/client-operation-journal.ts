@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 // 10C.2 candidate. Encrypted immutable local journal; no remote auth or writer.
 // Only trusted application code may supply identity, clock and snapshot callbacks.
-import {constants,openSync,closeSync,readSync,writeFileSync,fsyncSync,fstatSync,lstatSync,linkSync,unlinkSync,realpathSync} from "node:fs";
+import {constants,openSync,closeSync,readSync,writeFileSync,fsyncSync,fstatSync,lstatSync,linkSync,unlinkSync,realpathSync,readdirSync,type Stats} from "node:fs";
 import {join,isAbsolute} from "node:path";
 import {randomUUID,randomBytes,createCipheriv,createDecipheriv,createHash} from "node:crypto";
 import {z} from "zod";
@@ -161,6 +161,64 @@ export class ClientOperationJournal{
    const v=writeOutcomeSchema.parse(this.#read(this.#name(requestId,"write-outcome")));
    if(v.requestId!==requestId)throw Error("WRITE_OUTCOME_MISMATCH");
    return v;
+ }
+
+ // Owner-operated offline audit only. Requires a genuinely isolated, quiescent
+ // snapshot; never call from the web or MCP. Does not authorize recovery.
+ auditQuiescent(){
+   try{
+     const root=lstatSync(this.#root);
+     if(realpathSync(this.#root)!==this.#root||!root.isDirectory()||root.uid!==process.getuid?.()||(root.mode&0o777)!==0o700)throw Error();
+     const names=readdirSync(this.#root).sort();
+     if(names.length>100000)throw Error();
+     const groups=new Map<string,Set<string>>();
+     const signatures=new Map<string,string>();
+     const signature=(s:Stats)=>[s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs,s.mode,s.uid,s.nlink].join(":");
+     for(const name of names){
+       const m=/^([0-9a-fA-F-]{36})\.(plan|review|claim|write-approval|write-intent|write-outcome)$/.exec(name);
+       if(!m)throw Error();
+       const id=uuid.parse(m[1]),kind=m[2];
+       const s=lstatSync(join(this.#root,name));
+       if(!s.isFile()||s.nlink!==1||s.uid!==process.getuid?.()||(s.mode&0o777)!==0o600||s.size<29||s.size>MAX)throw Error();
+       signatures.set(name,signature(s));
+       const g=groups.get(id)??new Set<string>();g.add(kind);groups.set(id,g);
+     }
+     let intents=0,unresolved=0,reviewRequired=0,expectedObserved=0;
+     for(const [id,kinds] of groups){
+       if(!kinds.has("plan")||(kinds.has("claim")&&!kinds.has("review"))||(kinds.has("write-intent")&&!kinds.has("write-approval"))||(kinds.has("write-outcome")&&!kinds.has("write-intent")))throw Error();
+       const p=this.read(id);
+       const match=(v:{requestId:string;fingerprint:string;workspaceId:string;reviewerId:string},at:string)=>{
+         checkAuthority(p,{workspaceId:v.workspaceId,ownerId:v.reviewerId});within(p,at);
+         if(v.requestId!==id||v.fingerprint!==p.fingerprint)throw Error();
+       };
+       if(kinds.has("review")){
+         const v=reviewSchema.parse(this.#read(this.#name(id,"review")));match(v,v.at);
+         if(kinds.has("claim")){
+           const c=claimSchema.parse(this.#read(this.#name(id,"claim")));match(c,c.claimedAt);
+           if(v.decision!=="approve-in-lab"||instant(c.claimedAt)<instant(v.at))throw Error();
+         }
+       }
+       if(kinds.has("write-approval")){
+         const a=this.readWriteApproval(id);match(a,a.approvedAt);
+         if(a.gridBefore===a.gridAfter)throw Error();
+         if(kinds.has("write-intent")){
+           intents++;
+           const i=writeIntentSchema.parse(this.#read(this.#name(id,"write-intent")));match(i,i.at);
+           if(i.gridBefore!==a.gridBefore||i.gridAfter!==a.gridAfter||instant(i.at)<instant(a.approvedAt))throw Error();
+           if(!kinds.has("write-outcome")){unresolved++;reviewRequired++;}
+           else{
+             const o=this.readWriteOutcome(id);
+             if(o.fingerprint!==i.fingerprint||instant(o.at)<instant(i.at))throw Error();
+             if(o.observation==="expected-state-observed")expectedObserved++;
+             if(o.transport!=="acknowledged"||o.observation!=="expected-state-observed")reviewRequired++;
+           }
+         }
+       }
+     }
+     if(JSON.stringify(names)!==JSON.stringify(readdirSync(this.#root).sort())||signature(root)!==signature(lstatSync(this.#root)))throw Error();
+     for(const [name,s] of signatures)if(signature(lstatSync(join(this.#root,name)))!==s)throw Error();
+     return {records:names.length,plans:groups.size,intents,unresolved,reviewRequired,expectedObserved};
+   }catch{throw Error("JOURNAL_RECOVERY_AUDIT_FAILED");}
  }
 
 }

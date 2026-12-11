@@ -2,7 +2,7 @@
 // Offline restore exercise using exclusively synthetic records and keys.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtemp,rm,mkdir,readdir,copyFile,chmod,readFile} from "node:fs/promises";
+import {mkdtemp,rm,mkdir,readdir,copyFile,chmod,readFile,writeFile,unlink} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {randomBytes} from "node:crypto";
@@ -44,6 +44,8 @@ test("offline restored journal preserves intent and blocks ambiguous replay",asy
   assert.equal((await readdir(restored)).length,3);
   assert.throws(()=>new ClientOperationJournal(restored,wrong).read(id));
   const recovered=new ClientOperationJournal(restored,key);
+  assert.deepEqual(recovered.auditQuiescent(),{records:3,plans:1,intents:1,unresolved:1,reviewRequired:1,expectedObserved:0});
+  assert.throws(()=>new ClientOperationJournal(restored,wrong).auditQuiescent(),/JOURNAL_RECOVERY_AUDIT_FAILED/);
   assert.deepEqual(recovered.read(id),f.p);
   assert.equal(recovered.readWriteApproval(id).fingerprint,f.p.fingerprint);
   assert.throws(()=>recovered.readWriteOutcome(id));
@@ -57,5 +59,14 @@ test("offline restored journal preserves intent and blocks ambiguous replay",asy
    sendOnce:async()=>{sends++;}
   }));
   assert.equal(sends,0);
+  recovered.recordWriteOutcome({requestId:id,fingerprint:f.p.fingerprint,transport:"uncertain",observation:"expected-state-observed",at});
+  assert.deepEqual(recovered.auditQuiescent(),{records:4,plans:1,intents:1,unresolved:0,reviewRequired:1,expectedObserved:1});
+  const file=join(restored,id+".write-approval"),original=await readFile(file);
+  await unlink(file);
+  assert.throws(()=>recovered.auditQuiescent(),/JOURNAL_RECOVERY_AUDIT_FAILED/);
+  await writeFile(file,original,{mode:0o600});
+  const damaged=Buffer.from(original);damaged[28]^=1;
+  await writeFile(file,damaged);
+  assert.throws(()=>recovered.auditQuiescent(),/JOURNAL_RECOVERY_AUDIT_FAILED/);
  }finally{key.fill(0);wrong.fill(0);await rm(root,{recursive:true,force:true});}
 });

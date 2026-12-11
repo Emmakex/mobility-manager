@@ -19,7 +19,7 @@ export function createClientReviewSocketAdapter(socketPath=CLIENT_REVIEW_SOCKET)
      res.on("error",reject);res.on("aborted",()=>reject(Error()));
      res.on("end",()=>{try{resolve(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks))));}catch(e){reject(e);}});
     });
-    const timer=setTimeout(()=>req.destroy(Error()),60000);
+    const timer=setTimeout(()=>req.destroy(Error()),150000);
     req.once("close",()=>clearTimeout(timer));req.once("error",reject);req.end(body);
    });
   }catch{throw Error("REVIEW_IPC_UNAVAILABLE");}

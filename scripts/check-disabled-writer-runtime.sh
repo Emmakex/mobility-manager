@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 set +x
 umask 077
-[[ "$#" == 0 || ( "$#" == 1 && "$1" == --issuer-only ) || ( "$#" == 2 && "$1" == --sts-only && "$2" =~ ^[0-9]{6,20}$ ) ]]
+[[ "$#" == 0 || ( "$#" == 1 && "$1" == --issuer-only ) || ( "$#" == 2 && ( "$1" == --sts-only || "$1" == --account-only ) && "$2" =~ ^[0-9]{6,20}$ ) ]]
 [[ "$(id -un)" == ubuntu && "$(hostname -s)" == kairoseth-devops-01 && "${GITHUB_ACTIONS:-}" != true ]]
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NODE=/opt/mobility-runtime/node/bin/node
@@ -12,18 +12,27 @@ WRITER="$HOME/.mobility-writer-staging"
 UNIT=mobility-writer-denial.service
 NET=(-p IPAddressDeny=any -p IPAddressAllow=127.0.0.1/32)
 ARGS=("$@")
-if [[ "${1:-}" == --sts-only ]]; then
+if [[ "${1:-}" == --sts-only || "${1:-}" == --account-only ]]; then
   # Resolve outside the isolated runtime, restrict to a single public IPv4.
-  IP="$(python3 - <<'PY'
-import socket,ipaddress
-addresses=sorted({x[4][0] for x in socket.getaddrinfo("sts.googleapis.com",443,socket.AF_INET,socket.SOCK_STREAM)})
+  resolve_public_ipv4(){
+    python3 - "$1" <<'PY'
+import socket,ipaddress,sys
+host=sys.argv[1]
+if host not in ("sts.googleapis.com","iamcredentials.googleapis.com"): raise SystemExit("PROBE_HOST_INVALID")
+addresses=sorted({x[4][0] for x in socket.getaddrinfo(host,443,socket.AF_INET,socket.SOCK_STREAM)})
 valid=[a for a in addresses if ipaddress.ip_address(a).is_global and not ipaddress.ip_address(a).is_multicast]
 if not valid: raise SystemExit("STS_PUBLIC_IPV4_UNAVAILABLE")
 print(valid[0])
 PY
-)"
+  }
+  IP="$(resolve_public_ipv4 sts.googleapis.com)"
   NET+=(-p "IPAddressAllow=$IP/32")
   ARGS+=("$IP")
+  if [[ "$1" == --account-only ]]; then
+    IAM_IP="$(resolve_public_ipv4 iamcredentials.googleapis.com)"
+    NET+=(-p "IPAddressAllow=$IAM_IP/32")
+    ARGS+=("$IAM_IP")
+  fi
 fi
 [[ "$("$NODE" --version)" == v22.16.0 && -d "$ROOT/node_modules" ]]
 for d in "$ISSUER" "$WRITER"; do

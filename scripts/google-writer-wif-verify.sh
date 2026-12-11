@@ -86,7 +86,9 @@ python3 - "$WORK/writer-pool.json" "$RESOURCE" <<'PY'
 import json,sys
 p=json.load(open(sys.argv[1]))
 assert p["name"]==sys.argv[2] and p["state"]=="ACTIVE"
+assert p.get("disabled",False) is False, "WRITER_POOL_DISABLED_OR_INVALID"
 print("WRITER_POOL_PRESENT")
+print("WRITER_POOL_ENABLED")
 PY
 gcloud iam workload-identity-pools providers list --project="$PROJECT" --location=global --workload-identity-pool="$POOL" --show-deleted --format=json > "$WORK/providers.json"
 python3 - "$WORK/providers.json" "$RESOURCE/providers/$PROVIDER" <<'PY'

@@ -1,0 +1,142 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+"""Offline staged-window orchestration test: fake gcloud and sleep, real policy helpers.
+No credentials, cloud network, real wait or real identity changes.
+"""
+import json,os,pathlib,pty,select,shutil,subprocess,tempfile,time,unittest,errno,re
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+IDENTITY={"issuer":"https://mobility-issuer.kairoseth.com/realms/mobility-workload","audience":"mobility-google-wif-writer","clientId":"mobility-writer-workload","subject":"12345678-1234-1234-1234-123456789abc","jwks":{"keys":[]}}
+MOCK='''#!/usr/bin/env python3
+import json,os,pathlib,sys
+p=pathlib.Path(os.environ["MOCK_STATE"])
+s=json.loads(p.read_text())
+a=sys.argv[1:]
+def save(event):
+    s["events"].append(event)
+    p.write_text(json.dumps(s))
+def emit(x): print(json.dumps(x))
+if pathlib.Path(sys.argv[0]).name=="sleep":
+    if a==["5"]:
+        assert s["provider"]["disabled"] and not s["accountDisabled"]
+        sys.exit(0)
+    assert a==["480"] and s["accountDisabled"] and s["provider"]["disabled"] and len(s["policy"]["bindings"])==1
+    save("wait")
+    sys.exit(1 if os.environ.get("MOCK_ABORT_WAIT")=="1" else 0)
+if a[:2]==["projects","describe"]: print("123456789")
+elif a[:3]==["iam","service-accounts","get-iam-policy"]: emit(s["policy"])
+elif a[:3]==["iam","service-accounts","set-iam-policy"]:
+    s["policy"]=json.loads(pathlib.Path(a[4]).read_text())
+    save("grant" if s["policy"]["bindings"] else "revoke")
+elif a[:3]==["iam","service-accounts","describe"]:
+    mode=os.environ.get("MOCK_READBACK","normal")
+    if not s["accountDisabled"]:
+        s["readbacks"]=s.get("readbacks",0)+1
+        p.write_text(json.dumps(s))
+        if mode=="invalid": emit({"email":a[3],"disabled":"false"});sys.exit(0)
+        if mode=="stale-always" or (mode=="stale-once" and s["readbacks"]==1):
+            emit({"email":a[3],"disabled":True});sys.exit(0)
+    emit({"email":a[3],"disabled":s["accountDisabled"]})
+elif a[:3]==["iam","service-accounts","enable"]:
+    assert s["events"][-1]=="wait" and s["provider"]["disabled"]
+    s["accountDisabled"]=False
+    save("enable-account")
+elif a[:3]==["iam","service-accounts","disable"]:
+    s["accountDisabled"]=True
+    save("disable-account")
+elif a[:4]==["iam","workload-identity-pools","providers","describe"]: emit(s["provider"])
+elif a[:4]==["iam","workload-identity-pools","providers","update-oidc"]:
+    s["provider"]["disabled"]="--disabled" in a
+    for v in a:
+        if v.startswith("--attribute-condition="): s["provider"]["attributeCondition"]=v.split("=",1)[1]
+    save("disable-provider" if s["provider"]["disabled"] else "enable-provider")
+else: sys.exit("UNEXPECTED_MOCK_COMMAND")
+'''
+class StagedWindow(unittest.TestCase):
+    def exercise(self,abort,readback="normal",queued_input=False):
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td)
+            scripts=root/"scripts"; scripts.mkdir()
+            for name in ("cloud-account-window.sh","cloud_account_policy.py","cloud_sts_condition.py"):
+                shutil.copyfile(ROOT/"scripts"/name,scripts/name)
+            # Other baseline/close helpers have their own tests. Here the exact
+            # account policy and provider checks use the real offline modules.
+            for name in ("google-writer-wif-verify.sh","cloud-sts-window.sh"):
+                (scripts/name).write_text("#!/bin/bash\nexit 0\n")
+            identity=root/"identity.json"; identity.write_text(json.dumps(IDENTITY))
+            provider={"name":"projects/123456789/locations/global/workloadIdentityPools/mobility-writer/providers/private-oidc","state":"ACTIVE","disabled":True,"attributeMapping":{"google.subject":"assertion.sub"},"attributeCondition":"assertion.sub == '12345678-1234-1234-1234-123456789abc' && assertion.azp == 'mobility-writer-workload' && assertion.iss == 'https://mobility-issuer.kairoseth.com/realms/mobility-workload'","oidc":{"issuerUri":IDENTITY["issuer"],"allowedAudiences":[IDENTITY["audience"]],"jwksJson":json.dumps(IDENTITY["jwks"])}}
+            state=root/"state.json"; state.write_text(json.dumps({"events":[],"accountDisabled":True,"provider":provider,"policy":{"etag":"fixture","bindings":[]}}))
+            bin_dir=root/"bin"; bin_dir.mkdir()
+            for name in ("gcloud","sleep"):
+                p=bin_dir/name;p.write_text(MOCK);p.chmod(0o755)
+            env=dict(os.environ,HOME=td,PATH=str(bin_dir)+":"+os.environ["PATH"],MOCK_STATE=str(state),MOCK_ABORT_WAIT="1" if abort else "0",MOCK_READBACK=readback,MOBILITY_GOOGLE_PROJECT="kairoseth-mobility-manager")
+            master,slave=pty.openpty()
+            proc=subprocess.Popen(["bash",str(scripts/"cloud-account-window.sh"),"--authorize-staged-account-only",str(identity)],env=env,stdin=slave,stdout=slave,stderr=slave)
+            os.close(slave)
+            output=b""; confirmed=False; closed=False
+            try:
+                deadline=time.monotonic()+20
+                while time.monotonic()<deadline:
+                    if select.select([master],[],[],0.1)[0]:
+                        try: chunk=os.read(master,65536)
+                        except OSError as e:
+                            if e.errno==errno.EIO: break
+                            raise
+                        if not chunk: break
+                        output+=chunk
+                        if not confirmed and b"Type ACCOUNT-ONLY-STAGED" in output:
+                            os.write(master,b"ACCOUNT-ONLY-STAGED\n"+(b"\n" if queued_input else b""));confirmed=True
+                        if not closed and b"CLOUD_ACCOUNT_WINDOW_OPEN" in output:
+                            if not queued_input: os.write(master,b"\n")
+                            closed=True
+                    if proc.poll() is not None: break
+                rc=proc.wait(timeout=2)
+            finally:
+                if proc.poll() is None: proc.kill();proc.wait()
+                os.close(master)
+            result=json.loads(state.read_text())
+            self.assertTrue(confirmed,output.decode(errors="replace"))
+            self.assertTrue(result["accountDisabled"])
+            self.assertTrue(result["provider"]["disabled"])
+            self.assertEqual(result["policy"]["bindings"],[])
+            events=result["events"]
+            if abort:
+                self.assertNotEqual(rc,0)
+                self.assertEqual(events,["grant","wait","disable-provider","disable-account","revoke"])
+                self.assertNotIn(b"CLOUD_ACCOUNT_WINDOW_OPEN",output)
+            elif readback in ("stale-always","invalid"):
+                self.assertNotEqual(rc,0)
+                self.assertEqual(events,["grant","wait","enable-account","disable-provider","disable-account","revoke"])
+                self.assertNotIn(b"CLOUD_ACCOUNT_WINDOW_OPEN",output)
+                self.assertIn(b"ACCOUNT_ENABLE_NOT_CONFIRMED" if readback=="stale-always" else b"ACCOUNT_ENABLE_READBACK_INVALID",output)
+                self.assertEqual(result["readbacks"],3 if readback=="stale-always" else 1)
+            else:
+                self.assertEqual(rc,0,output.decode(errors="replace"))
+                self.assertEqual(events,["grant","wait","enable-account","enable-provider","disable-provider","disable-account","revoke"])
+                self.assertTrue(closed)
+                self.assertIn(b"ACCOUNT_OPERATOR_WAITING_FOR_CLOSE",output)
+                handoff=re.search(rb"COPY_TO_OVH: bash scripts/run-local-writer-pilot.sh --authorize-account-only 123456789 ([0-9]+) ([0-9]+)",output)
+                self.assertIsNotNone(handoff)
+                opened,deadline=map(int,handoff.groups())
+                self.assertGreaterEqual(deadline-opened,120)
+                self.assertLessEqual(deadline-opened,180)
+                self.assertIn(b"CLOUD_ACCOUNT_WINDOW_CLOSED_BY_INPUT",output)
+                self.assertIn(b"ACCOUNT_OPERATOR_WAIT_ELAPSED_SECONDS=",output)
+                self.assertIn(b"CLOUD_ACCOUNT_NORMAL_CLOSE_STARTED",output)
+                self.assertIn(b"CLOUD_ACCOUNT_NORMAL_CLOSE_VERIFIED",output)
+                self.assertEqual(output.count(b"CLOUD_ACCOUNT_WINDOW_CLOSED\r\n"),1)
+                self.assertEqual(result["readbacks"],2 if readback=="stale-once" else 1)
+    def test_local_rejects_stale_future_or_excessive_handoff_before_host_preflight(self):
+        now=int(time.time())
+        for opened,deadline in ((now-300,now-130),(now+10,now+180),(now-1,now+300),(now-60,now+60)):
+            result=subprocess.run(["bash",str(ROOT/"scripts/run-local-writer-pilot.sh"),"--authorize-account-only","123456789",str(opened),str(deadline)],capture_output=True,timeout=5)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn(b"ACCOUNT_WINDOW_TIMING_REJECTED",result.stderr)
+        result=subprocess.run(["bash",str(ROOT/"scripts/run-local-writer-pilot.sh"),"--authorize-account-only","123456789"],capture_output=True,timeout=5)
+        self.assertNotEqual(result.returncode,0)
+        self.assertNotIn(b"MOBILITY_WRITER_ROLLBACK_ARMED",result.stdout)
+    def test_wait_precedes_activation_and_close(self): self.exercise(False)
+    def test_queued_input_closes_without_extending_window(self): self.exercise(False,queued_input=True)
+    def test_failed_wait_never_activates_and_revokes(self): self.exercise(True)
+    def test_stale_readback_recovers_without_second_enable(self): self.exercise(False,"stale-once")
+    def test_unconfirmed_enable_closes_without_provider_open(self): self.exercise(False,"stale-always")
+    def test_invalid_readback_closes_immediately(self): self.exercise(False,"invalid")
+if __name__=="__main__":unittest.main()

@@ -4,6 +4,7 @@
 // an opaque session handle is not proof of owner authority by itself.
 import {createServer} from "node:http";
 import {z} from "zod";
+import {parseClientReviewView} from "./client-review-view.ts";
 import type {WebPrincipal} from "../auth/web-access.ts";
 import type {ClientReviewController} from "./client-review-controller.ts";
 const session=z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -52,7 +53,7 @@ export function createClientReviewWorker(o:Options){
     const first=await owner();
     if(!first){send(403,{error:"OWNER_REQUIRED"});return;}
     const sameOwner=async()=>{const p=await owner();return p?.subject===first.subject?p:null;};
-    const result=v.action==="begin"?{csrf:o.controller.begin(first,v.session)}:await o.controller.submit(v.form,v.session,sameOwner);
+    const result=v.action==="begin"?{csrf:o.controller.begin(first,v.session)}:parseClientReviewView(await o.controller.submit(v.form,v.session,sameOwner));
     if(!await sameOwner()){send(403,{error:"OWNER_REQUIRED"});return;}
     send(200,result);
    }catch{send(400,{error:"REVIEW_UNAVAILABLE"});}

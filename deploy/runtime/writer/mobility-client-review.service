@@ -1,0 +1,41 @@
+# Deliberately disabled by default; no Install section.
+[Unit]
+Description=Mobility single-operation supervised client writer
+Requires=mobility-client-review.socket mobility-client-grid.socket mobility-owner-session.socket
+After=mobility-client-review.socket mobility-client-grid.socket mobility-owner-session.socket network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=mobility-writer
+Group=mobility-writer
+WorkingDirectory=/opt/mobility-client-writer/app
+Sockets=mobility-client-review.socket
+LoadCredential=window.json:/etc/mobility-writer/window.json
+LoadCredential=journal.key:/etc/mobility-writer/journal-aes256.key
+LoadCredential=client.json:/etc/mobility-writer/client.json
+LoadCredential=public-identity.json:/etc/mobility-writer/public-identity.json
+LoadCredential=tls.crt:/etc/mobility-writer/tls.crt
+ExecStart=/opt/mobility-runtime/node/bin/node --dns-result-order=ipv4first --experimental-strip-types /opt/mobility-client-writer/app/src/runtime/client-review-runtime.ts
+Restart=no
+RuntimeMaxSec=600s
+TimeoutStopSec=90s
+UMask=0077
+StateDirectory=mobility-writer-window
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/mobility-client-journal
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+CapabilityBoundingSet=
+AmbientCapabilities=
+LimitCORE=0
+MemoryMax=384M
+TasksMax=64
+UnsetEnvironment=NODE_OPTIONS NODE_PATH

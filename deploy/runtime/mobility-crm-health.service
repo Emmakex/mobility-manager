@@ -10,7 +10,7 @@ User=mobility-runtime
 Group=mobility-runtime
 WorkingDirectory=/opt/mobility-runtime/app
 EnvironmentFile=/etc/mobility-runtime/runtime.env
-ExecStart=/opt/mobility-runtime/node/bin/node --experimental-strip-types /opt/mobility-runtime/app/scripts/runtime-health.ts --supervise
+ExecStart=/opt/mobility-runtime/node/bin/node --dns-result-order=ipv4first --no-network-family-autoselection --experimental-strip-types /opt/mobility-runtime/app/scripts/runtime-health.ts --supervise
 Restart=on-failure
 RestartSec=60s
 TimeoutStopSec=15s

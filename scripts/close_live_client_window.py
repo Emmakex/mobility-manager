@@ -12,6 +12,8 @@ UNITS = ("mobility-client-review.socket", "mobility-client-grid.socket",
 ENABLE = "mobility-writer-pilot-enable.service"
 SOCKETS = ("/run/mobility-client-review.sock", "/run/mobility-client-grid.sock")
 GUARD = pathlib.Path("/opt/mobility-writer-pilot-guard")
+WRITER_DIR = pathlib.Path("/etc/mobility-writer")
+SEAL = "live-window-closing"
 
 
 def command(args, timeout):
@@ -81,11 +83,40 @@ def close_local(run, disable, exists):
     return errors
 
 
+def seal_closure(directory, uid=0, gid=0):
+    """Persistently block a late opener; never remove this marker on failure."""
+    dfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        s = os.fstat(dfd)
+        if (s.st_uid, s.st_gid, stat.S_IMODE(s.st_mode)) != (uid, gid, 0o700):
+            raise ValueError("SEAL_DIRECTORY")
+        try:
+            fd = os.open(SEAL, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=dfd)
+            try:
+                os.write(fd, b"closing\n")
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except FileExistsError:
+            s = os.stat(SEAL, dir_fd=dfd, follow_symlinks=False)
+            if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or (s.st_uid, s.st_gid, stat.S_IMODE(s.st_mode)) != (uid, gid, 0o600):
+                raise ValueError("SEAL_FILE")
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+
+
 def main():
     if len(sys.argv) != 1 or os.getuid() != 0 or socket.gethostname().split(".")[0] != "kairoseth-devops-01":
         print("LOCAL_LIVE_WINDOW_CLOSE_CONTEXT_INVALID", file=sys.stderr)
         return 1
-    errors = close_local(command, lambda: disable_issuer(command), os.path.lexists)
+    errors = []
+    try:
+        seal_closure(WRITER_DIR)
+    except Exception:
+        errors.append("SEAL_CLOSURE")
+    errors.extend(close_local(command, lambda: disable_issuer(command), os.path.lexists))
     if errors:
         for error in errors:
             print("LOCAL_CLOSE_UNCERTAIN=" + error, file=sys.stderr)
@@ -93,6 +124,7 @@ def main():
         return 1
     print("MOBILITY_LOCAL_LIVE_WINDOW_CLOSED")
     print("JOURNAL_AND_WINDOW_RETAINED")
+    print("CLOSURE_SEAL_RETAINED")
     print("CLOUD_AND_DRIVE_CLOSURE_STILL_REQUIRED")
     return 0
 

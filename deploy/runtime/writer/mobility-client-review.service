@@ -15,7 +15,7 @@ LoadCredential=journal.key:/etc/mobility-writer/journal-aes256.key
 LoadCredential=client.json:/etc/mobility-writer/client.json
 LoadCredential=public-identity.json:/etc/mobility-writer/public-identity.json
 LoadCredential=tls.crt:/etc/mobility-writer/tls.crt
-ExecStart=/opt/mobility-runtime/node/bin/node --dns-result-order=ipv4first --experimental-strip-types /opt/mobility-client-writer/app/src/runtime/client-review-runtime.ts
+ExecStart=/opt/mobility-runtime/node/bin/node --dns-result-order=ipv4first --no-network-family-autoselection --experimental-strip-types /opt/mobility-client-writer/app/src/runtime/client-review-runtime.ts
 Restart=no
 RuntimeMaxSec=600s
 TimeoutStopSec=90s

@@ -12,12 +12,15 @@ import {createPrivateWebProvider} from "../auth/private-web-provider.ts";
 import {createSocketReader} from "../crm/dashboard-ipc.ts";
 import {createOwnerSessionAuthority} from "../auth/owner-session-ipc.ts";
 import {createClientReviewSocketAdapter} from "../crm/client-review-socket-adapter.ts";
+import {createStaffEnrollmentSocketAdapter} from "../auth/staff-enrollment-socket-adapter.ts";
+import {readStaffMemberships} from "../auth/staff-enrollment-store.ts";
 import {startPrivateWebLab} from "./private-web-lab.ts";
 const BASE="/etc/mobility-web",TRUST="/etc/mobility-connection/issuer-trust.pem";
 const config=z.object({clientSecret:z.string().regex(/^[a-f0-9]{64}$/),membership:z.unknown()}).strict();
-export function parseWebRuntimeConfig(raw:string){
+export function parseWebRuntimeConfig(raw:string,staffReader?:(owner:string)=>unknown){
  const v=config.parse(JSON.parse(raw));
- return {clientSecret:v.clientSecret,policy:new WebAccessPolicy(v.membership)};
+ const owner=z.object({ownerSubject:z.string().uuid()}).passthrough().parse(v.membership).ownerSubject;
+ return {clientSecret:v.clientSecret,policy:new WebAccessPolicy(v.membership,staffReader?()=>staffReader(owner):undefined)};
 }
 async function rootDirectory(path:string){
  const s=await lstat(path);
@@ -36,7 +39,8 @@ async function loadCa(){
  }finally{await fd.close();}
 }
 async function main(){
- const reviews=process.argv.length===3&&process.argv[2]==="--review-sockets";
+ const staff=process.argv.length===3&&process.argv[2]==="--staff-review-sockets";
+ const reviews=staff||(process.argv.length===3&&process.argv[2]==="--review-sockets");
  if((process.argv.length!==2&&!reviews)||typeof process.getuid!=="function"||process.getuid()===0)throw Error("INVALID_WEB_RUNTIME");
  if(process.env.LISTEN_PID!==String(process.pid)||process.env.LISTEN_FDS!==(reviews?"2":"1"))throw Error("PRIVATE_WEB_SOCKET_REQUIRED");
  let webFd:3|4=3,ownerFd:3|4=4;
@@ -47,7 +51,16 @@ async function main(){
   if(!fstatSync(webFd).isSocket()||!fstatSync(ownerFd).isSocket())throw Error("PRIVATE_WEB_SOCKET_REQUIRED");
  }
  await rootDirectory("/etc");await rootDirectory(BASE);
- const {clientSecret,policy}=parseWebRuntimeConfig(await readPrivateFile(BASE+"/web.json",32768));
+ const members="/var/lib/mobility-staff/members";
+ let staffReader:((owner:string)=>unknown)|undefined;
+ if(staff){
+  for(const path of ["/var","/var/lib","/var/lib/mobility-staff"])await rootDirectory(path);
+  const s=await lstat(members);
+  if(!s.isDirectory()||s.isSymbolicLink()||s.uid===0||s.uid===process.getuid()||s.gid===0||!process.getgroups?.().includes(s.gid)||(s.mode&0o777)!==0o750)throw Error("STAFF_MEMBERSHIP_CUSTODY");
+  const custody={uid:s.uid,gid:s.gid};
+  staffReader=owner=>readStaffMemberships(members,custody,owner);
+ }
+ const {clientSecret,policy}=parseWebRuntimeConfig(await readPrivateFile(BASE+"/web.json",32768),staffReader);
  await loadCa();
  const sessions=new WebSessions(policy,createPrivateWebProvider({clientSecret,loadCa}));
  const authority=reviews?createOwnerSessionAuthority({sessions,policy}):undefined;
@@ -55,7 +68,7 @@ async function main(){
   await new Promise<void>((ok,fail)=>{authority.once("error",fail);authority.listen({fd:ownerFd},()=>{authority.off("error",fail);ok();});});
   authority.on("error",()=>{console.error("MOBILITY_OWNER_SESSION_FAILED");authority.close();process.exitCode=1;});
  }
- const app=await startPrivateWebLab({policy,sessions,reader:createSocketReader(),socket:{fd:webFd},clientReview:reviews?createClientReviewSocketAdapter():undefined}).catch(e=>{authority?.close();throw e;});
+ const app=await startPrivateWebLab({policy,sessions,reader:createSocketReader(),socket:{fd:webFd},clientReview:reviews?createClientReviewSocketAdapter():undefined,staffEnrollment:staff?createStaffEnrollmentSocketAdapter():undefined}).catch(e=>{authority?.close();throw e;});
  let closing=false;
  const close=()=>{if(closing)return;closing=true;authority?.close();void app.close().catch(()=>{process.exitCode=1;});};
  process.once("SIGTERM",close);process.once("SIGINT",close);

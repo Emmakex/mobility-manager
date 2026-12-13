@@ -47,6 +47,9 @@ class Scope(unittest.TestCase):
         before = adapt("mobility-private-only.caddy")
         after = adapt("mobility-private-review.caddy")
         self.assertEqual(m.inspect(before,True),m.inspect(after,True,True))
+        staff = adapt("mobility-private-staff.caddy")
+        with self.assertRaises(ValueError): m.inspect(copy.deepcopy(staff),True,True)
+        self.assertEqual(m.inspect(adapt("mobility-private-only.caddy"),True),m.inspect(staff,True,True,staff=True))
 
     def test_generated_group_equivalence_is_opt_in(self):
         def grouped(labels):

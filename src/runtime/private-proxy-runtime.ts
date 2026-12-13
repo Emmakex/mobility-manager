@@ -30,7 +30,8 @@ async function publicFile(name:"proxy-callback.json"|"issuer-trust.pem",max:numb
   }finally{await fd.close();}
 }
 async function main(){
-  const reviews=process.argv.length===3&&process.argv[2]==="--client-review";
+  const staff=process.argv.length===3&&process.argv[2]==="--staff-client-review";
+  const reviews=staff||(process.argv.length===3&&process.argv[2]==="--client-review");
   if((process.argv.length!==2&&!reviews)||typeof process.getuid!=="function"||process.getuid()===0)throw Error("INVALID_PROXY_RUNTIME");
   const cfg=parseProxyConfig(await publicFile("proxy-callback.json",4096));
   const loadCa=()=>publicFile("issuer-trust.pem",32768);
@@ -39,7 +40,7 @@ async function main(){
   if(reviews&&cfg.profile!=="status-web")throw Error("INVALID_PROXY_RUNTIME");
   if(cfg.profile==="status-web"&&!activated)throw Error("PRIVATE_PROXY_SOCKET_REQUIRED");
   if(cfg.profile==="status"&&(process.env.LISTEN_PID!==undefined||process.env.LISTEN_FDS!==undefined))throw Error("UNEXPECTED_ACTIVATION");
-  const proxy=cfg.profile==="status-web"?await startActivatedConnectionProxy({callback:cfg.callback,loadCa,web:true,clientReview:reviews}):await startPrivateConnectionProxy({callback:cfg.callback,loadCa});
+  const proxy=cfg.profile==="status-web"?await startActivatedConnectionProxy({callback:cfg.callback,loadCa,web:true,clientReview:reviews,staffEnrollment:staff}):await startPrivateConnectionProxy({callback:cfg.callback,loadCa});
   let closing=false;
   const close=()=>{if(closing)return;closing=true;void proxy.close().catch(()=>{process.exitCode=1;});};
   process.once("SIGTERM",close);process.once("SIGINT",close);

@@ -11,7 +11,8 @@ test("reader launch profiles preserve the certified IPv4 flags and exact roles",
   for(const [path,script] of [
     ["deploy/runtime/mobility-crm-dashboard.service","/opt/mobility-dashboard/app/src/runtime/crm-dashboard-worker.ts"],
     ["deploy/runtime/mobility-crm-health.service","/opt/mobility-runtime/app/scripts/runtime-health.ts --supervise"],
-    ["scripts/install-remote-records.sh","/opt/mobility-records/app/src/runtime/crm-dashboard-worker.ts"]
+    ["scripts/install-remote-records.sh","/opt/mobility-records/app/src/runtime/crm-dashboard-worker.ts"],
+    ["deploy/runtime/writer/mobility-client-grid.service","/opt/mobility-client-writer/app/src/runtime/client-grid-runtime.ts"]
   ])assert.ok(read(path).split("\n").includes("ExecStart="+node+" "+flags+" --experimental-strip-types "+script),path);
   assert.ok(read("scripts/install-remote-records.sh").includes("Environment=MOBILITY_REMOTE_RECORDS=enabled"));
   assert.ok(!read("deploy/runtime/mobility-connection-gateway.service").includes(flags));

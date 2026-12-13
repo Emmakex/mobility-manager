@@ -50,5 +50,9 @@ fi
 grep -Fx MOBILITY_PRIVATE_CONNECTION_CHECK_FAILED_STAGE=ADMIN_READ "$HOME/.mobility-pre-enrollment-backup-test.log"
 bash scripts/backup-private-identity.sh lab enrolled
 echo MOBILITY_POST_ENROLLMENT_RECOVERY_LAB_OK
+# Exercise the active-owner format without changing any production account.
+python3 scripts/toggle-enrolled-owner-lab.py enable
+bash scripts/backup-private-identity.sh lab active
+python3 scripts/toggle-enrolled-owner-lab.py disable
 # Run permission mutation checks only after the existing recovery lab, on disposable CI infrastructure.
 python3 scripts/check-staff-delegation-lab.py

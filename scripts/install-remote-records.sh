@@ -146,7 +146,7 @@ cat > "$WD/91-records.conf" <<'UNIT'
 WorkingDirectory=/opt/mobility-records/app
 Environment=MOBILITY_REMOTE_RECORDS=enabled
 ExecStart=
-ExecStart=/opt/mobility-runtime/node/bin/node --experimental-strip-types /opt/mobility-records/app/src/runtime/crm-dashboard-worker.ts
+ExecStart=/opt/mobility-runtime/node/bin/node --dns-result-order=ipv4first --no-network-family-autoselection --experimental-strip-types /opt/mobility-records/app/src/runtime/crm-dashboard-worker.ts
 UNIT
 chmod 0644 "$WD/91-records.conf"
 systemctl daemon-reload

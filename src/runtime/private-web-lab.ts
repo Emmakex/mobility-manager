@@ -7,7 +7,7 @@ import {WebSessions} from "../auth/web-sessions.ts";
 import type {CrmReader} from "../crm/reader.ts";
 import {parseDashboard} from "../crm/dashboard-ipc.ts";
 import {parseRecordPage} from "../crm/record-ipc.ts";
-import type {StaffEnrollmentController} from "../auth/staff-enrollment.ts";
+import type {StaffEnrollmentPort} from "../auth/staff-enrollment-view.ts";
 import type {ClientReviewPort} from "../crm/client-review-view.ts";
 import {page,table,metric,source,labels,escape,membershipDirectory,clientReviewForms,clientReviewPage,staffEnrollmentForm,staffEnrollmentPage} from "../ui/private-workspace.ts";
 const HOST=new URL(WEB_ORIGIN).host,LOGIN="__Host-mobility-login",SESSION="__Host-mobility-session";
@@ -22,7 +22,7 @@ function send(res:ServerResponse,status:number,body:string,headers:Record<string
  res.writeHead(status,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer","x-content-type-options":"nosniff","x-frame-options":"DENY","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers});
  res.end(body);
 }
-type Options={staffEnrollment?:StaffEnrollmentController;clientReview?:ClientReviewPort;policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;socket?:Readonly<{fd:3|4}|{path:string}>;onDiagnostic?:(category:string)=>void};
+type Options={staffEnrollment?:StaffEnrollmentPort;clientReview?:ClientReviewPort;policy:WebAccessPolicy;sessions:WebSessions;reader:CrmReader;now?:()=>number;port?:0|18087;socket?:Readonly<{fd:3|4}|{path:string}>;onDiagnostic?:(category:string)=>void};
 export async function startPrivateWebLab(o:Options){
  if(o.socket&&o.port!==undefined)throw Error("INVALID_LISTENER");
  const inherited=!!o.socket&&"fd" in o.socket;
@@ -100,7 +100,7 @@ export async function startPrivateWebLab(o:Options){
          let enrollmentEnabled=!!o.staffEnrollment&&!!token;
          let form="";
          if(enrollmentEnabled){
-           try{form=staffEnrollmentForm(o.staffEnrollment!.begin(current,token!));}catch{enrollmentEnabled=false;}
+           try{form=staffEnrollmentForm(await o.staffEnrollment!.begin(current,token!));}catch{enrollmentEnabled=false;}
            const latest=await o.sessions.principal(token);
            if(!latest||latest.subject!==current.subject||latest.role!=="owner"||!o.policy.permits(latest,"users",now())){send(res,403,page("Acceso caducado",""));return;}
          }

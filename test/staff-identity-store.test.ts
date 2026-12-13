@@ -34,7 +34,7 @@ test("immutable staff membership persists across store reopen and cannot overrid
   const now=Date.now(),claims=(sub:string)=>({active:true,iss:WEB_ISSUER,client_id:WEB_CLIENT,aud:WEB_CLIENT,sub,scope:"openid",exp:Math.floor(now/1000)+120});
   assert.equal(policy.authorize(claims(staff),now),null);
   await store.exclusive(async()=>{
-   await store.audit({requestId:req,actor:owner,role:"commercial",stage:"intent"});
+   await store.audit({requestId:req,actor:owner,role:"commercial",emailSha256:"a".repeat(64),stage:"intent"});
    await store.addMembership({subject:staff,role:"commercial",enabled:true});
    await assert.rejects(store.addMembership({subject:owner,role:"reader",enabled:true}));
    await assert.rejects(store.addMembership({subject:staff,role:"admin",enabled:true}));
@@ -64,4 +64,34 @@ test("staff adapter rejects hidden additional group membership",async()=>{
  });
  await assert.rejects(a.createDisabled(input,"a".repeat(32)+"!Aa7"));
  await assert.rejects(a.enableNew(staff,input));assert.equal(updates,0);
+});
+
+test("staff audit blocks a new mutation after interrupted enrollment and restart",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"mobility-staff-audit-")),members=join(root,"members"),audit=join(root,"audit");
+ try{
+  await mkdir(members,{mode:0o750});await chmod(members,0o750);await mkdir(audit,{mode:0o700});
+  const o={members,audit,custody:{uid:process.getuid!(),gid:process.getgid!()},owner};
+  const store=staffEnrollmentStore(o);
+  await store.exclusive(async()=>{await store.audit({requestId:req,actor:owner,role:"reader",emailSha256:"a".repeat(64),stage:"intent"});});
+  let invoked=false;
+  await assert.rejects(staffEnrollmentStore(o).exclusive(async()=>{invoked=true;}),/STAFF_AUDIT_REVIEW_REQUIRED/);
+  assert.equal(invoked,false);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+test("complete audit and exact membership permit the next exclusive operation after restart",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"mobility-staff-audit-")),members=join(root,"members"),audit=join(root,"audit");
+ try{
+  await mkdir(members,{mode:0o750});await chmod(members,0o750);await mkdir(audit,{mode:0o700});
+  const o={members,audit,custody:{uid:process.getuid!(),gid:process.getgid!()},owner};
+  const store=staffEnrollmentStore(o);
+  const event={requestId:req,actor:owner,role:"reader" as const,emailSha256:"a".repeat(64)};
+  await store.exclusive(async()=>{
+   await store.audit({...event,stage:"intent"});
+   await store.audit({...event,subject:staff,stage:"disabled-created"});
+   await store.addMembership({subject:staff,role:"reader",enabled:true});
+   await store.audit({...event,subject:staff,stage:"membership-added"});
+   await store.audit({...event,subject:staff,stage:"enabled"});
+  });
+  assert.equal(await staffEnrollmentStore(o).exclusive(async()=>true),true);
+ }finally{await rm(root,{recursive:true,force:true});}
 });

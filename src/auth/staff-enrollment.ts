@@ -22,7 +22,7 @@ export type EnrollmentPorts={
  // Must target only the just-created, verified identity.
  enableNew:(subject:string,input:StaffEnrollment)=>Promise<void>;
  // Durable audit; no temporary password.
- audit:(event:{requestId:string;actor:string;subject?:string;role:StaffRole;stage:"intent"|"disabled-created"|"membership-added"|"enabled"|"review-required"})=>Promise<void>;
+ audit:(event:{requestId:string;actor:string;subject?:string;emailSha256:string;role:StaffRole;stage:"intent"|"disabled-created"|"membership-added"|"enabled"|"review-required"})=>Promise<void>;
  now?:()=>number;
 };
 type Pending={owner:string;session:string;expires:number;input?:StaffEnrollment;requestId?:string};
@@ -59,7 +59,7 @@ export class StaffEnrollmentController{
    // Password only exists in process memory and the owner-only successful response.
    const password=randomBytes(24).toString("base64url")+"!Aa7";
    let subject:string|undefined;
-   const audit=(stage:Parameters<EnrollmentPorts["audit"]>[0]["stage"])=>this.#ports.audit({requestId,actor:owner.subject,subject,role:input.role,stage});
+   const audit=(stage:Parameters<EnrollmentPorts["audit"]>[0]["stage"])=>this.#ports.audit({requestId,actor:owner.subject,subject,emailSha256:hash(input.email),role:input.role,stage});
    await audit("intent");
    try{
     subject=uuid.parse(await this.#ports.createDisabled(input,password));

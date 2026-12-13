@@ -8,7 +8,7 @@ import {z} from "zod";
 import {staffRole,type EnrollmentPorts,type StaffMember} from "./staff-enrollment.ts";
 const uuid=z.string().uuid();
 const memberSchema=z.object({subject:uuid,role:staffRole,enabled:z.literal(true)}).strict();
-const auditSchema=z.object({requestId:uuid,actor:uuid,subject:uuid.optional(),role:staffRole,stage:z.enum(["intent","disabled-created","membership-added","enabled","review-required"])}).strict();
+const auditSchema=z.object({requestId:uuid,actor:uuid,subject:uuid.optional(),emailSha256:z.string().regex(/^[a-f0-9]{64}$/),role:staffRole,stage:z.enum(["intent","disabled-created","membership-added","enabled","review-required"])}).strict();
 type Custody={uid:number;gid:number};
 function directory(path:string,c:Custody,mode:number){
  if(!isAbsolute(path)||realpathSync(path)!==path)throw Error("STAFF_STORE_PATH");
@@ -37,13 +37,47 @@ export function readStaffMemberships(path:string,c:Custody,owner:string):StaffMe
   if(v.subject===owner||f!==v.subject+".json")throw Error("STAFF_STORE_IDENTITY");return v;
  });
 }
+const savedAudit=auditSchema.extend({at:z.string().datetime()}).strict();
+const completedStages=["intent","disabled-created","membership-added","enabled"] as const;
+// Every new mutation requires a complete, internally consistent history.
+// No automatic repair, deletion, or completion of an ambiguous prior intent.
+export function assertStaffAuditQuiescent(o:{members:string;audit:string;custody:Custody;owner:string}){
+ const owner=uuid.parse(o.owner);
+ directory(o.audit,o.custody,0o700);
+ const members=readStaffMemberships(o.members,o.custody,owner);
+ const files=readdirSync(o.audit);
+ if(files.length>396)throw Error("STAFF_AUDIT_CAPACITY");
+ const requests=new Map<string,Map<string,z.infer<typeof savedAudit>>>();
+ for(const file of files){
+  if(!/^[0-9a-f-]{36}\.(intent|disabled-created|membership-added|enabled|review-required)\.json$/.test(file))throw Error("STAFF_AUDIT_REVIEW_REQUIRED");
+  const e=savedAudit.parse(read(join(o.audit,file),o.custody,0o600));
+  if(file!==e.requestId+"."+e.stage+".json"||e.actor!==owner||e.subject===owner)throw Error("STAFF_AUDIT_REVIEW_REQUIRED");
+  let events=requests.get(e.requestId);
+  if(!events){events=new Map();requests.set(e.requestId,events);}
+  if(events.has(e.stage))throw Error("STAFF_AUDIT_REVIEW_REQUIRED");
+  events.set(e.stage,e);
+ }
+ const matched=new Set<string>();
+ for(const events of requests.values()){
+  if(events.size!==completedStages.length||completedStages.some(stage=>!events.has(stage)))throw Error("STAFF_AUDIT_REVIEW_REQUIRED");
+  const intent=events.get("intent")!,done=events.get("enabled")!;
+  if(intent.subject!==undefined||!done.subject||matched.has(done.subject))throw Error("STAFF_AUDIT_REVIEW_REQUIRED");
+  for(const stage of completedStages.slice(1)){
+   const e=events.get(stage)!;
+   if(e.subject!==done.subject||e.emailSha256!==intent.emailSha256||e.role!==intent.role)throw Error("STAFF_AUDIT_REVIEW_REQUIRED");
+  }
+  if(!members.some(m=>m.subject===done.subject&&m.role===done.role&&m.enabled))throw Error("STAFF_AUDIT_REVIEW_REQUIRED");
+  matched.add(done.subject);
+ }
+ if(matched.size!==members.length)throw Error("STAFF_AUDIT_REVIEW_REQUIRED");
+}
 export function staffEnrollmentStore(o:{members:string;audit:string;custody:Custody;owner:string}){
  const owner=uuid.parse(o.owner);directory(o.members,o.custody,0o750);directory(o.audit,o.custody,0o700);
  if(o.members===o.audit||process.getuid?.()!==o.custody.uid)throw Error("STAFF_STORE_WRITER");
  let locked=false;
  return {
   // Single dedicated worker only. Deployment must enforce one writer process.
-  async exclusive<T>(fn:()=>Promise<T>){if(locked)throw Error("STAFF_STORE_BUSY");locked=true;try{return await fn();}finally{locked=false;}},
+  async exclusive<T>(fn:()=>Promise<T>){if(locked)throw Error("STAFF_STORE_BUSY");locked=true;try{assertStaffAuditQuiescent(o);return await fn();}finally{locked=false;}},
   async addMembership(raw:StaffMember){
    if(!locked)throw Error("STAFF_STORE_LOCK");
    const v=memberSchema.parse(raw),members=readStaffMemberships(o.members,o.custody,owner);

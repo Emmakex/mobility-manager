@@ -51,6 +51,7 @@ jobs:
       - run: python3 test/journal_custody_manifest_test.py
       - run: python3 test/live_client_window_close_test.py && python3 test/live_client_window_test.py
       - run: python3 test/drive_writer_permission_test.py
+      - run: bash -n scripts/stage-live-client-window.sh && python3 test/local_live_window_host_test.py && bash -n scripts/cloud-live-client-window.sh
       - run: npm test
       - run: node --test test/private-db-port.test.mjs
       - run: python3 test/connection_realm_config_test.py

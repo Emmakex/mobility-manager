@@ -68,10 +68,11 @@ def close_local(run, disable, exists):
         if any(exists(path) for path in SOCKETS):
             raise ValueError("SOCKET_PRESENT")
 
-    # Stop accepting new requests before attempting issuer disable.
-    # A failed stop never skips the independent issuer-disable attempt.
-    step("STOP_REVIEW_GRID", lambda: run(["systemctl", "stop", *UNITS], 110))
+    # Cancel the bounded opening job before closing sockets, preventing a
+    # concurrent opener from starting them again after the stop request.
+    # A failed stop never skips independent issuer disable.
     step("STOP_ENABLE", stop_enable)
+    step("STOP_REVIEW_GRID", lambda: run(["systemctl", "stop", *UNITS], 110))
     step("DISABLE_ISSUER", disable)
     for unit in UNITS:
         step("VERIFY_" + unit, lambda unit=unit: verify_unit(unit))

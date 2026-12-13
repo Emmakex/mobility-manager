@@ -11,8 +11,9 @@ const input={firstName:"Fixture",lastName:"Employee",email:"staff@example.invali
 test("staff adapter creates disabled user in exact group, verifies then enables only fresh subject",async()=>{
  let enabled=false,created=0,updates=0;
  const a=staffIdentityAdapter({ownerSubject:owner,groupId:group,token:async()=>"fixture-token-value-123456",loadCa:async()=>"fixture-ca"},async c=>{
-  if(c.method==="GET"&&c.path.includes("/users?"))return {status:200,body:[]};
+  assert.equal(c.path.includes("/users?"),false);
   if(c.method==="POST"){created++;const b=c.body as Record<string,unknown>;assert.equal(b.enabled,false);assert.deepEqual(b.groups,["/mobility-web-staff"]);assert.deepEqual(b.requiredActions,["CONFIGURE_TOTP","UPDATE_PASSWORD"]);assert.equal("realmRoles" in b,false);return {status:201,location:"/admin/realms/mobility-connection/users/"+staff};}
+  if(c.path.endsWith("/groups/count"))return {status:200,body:{count:1}};
   if(c.path.endsWith("/groups"))return {status:200,body:[{id:group,path:"/mobility-web-staff"}]};
   assert.ok(c.path.endsWith(staff));
   if(c.method==="PUT"){updates++;assert.deepEqual(c.body,{enabled:true});enabled=true;return {status:204};}
@@ -42,4 +43,25 @@ test("immutable staff membership persists across store reopen and cannot overrid
   assert.deepEqual(readStaffMemberships(members,custody,owner),[{subject:staff,role:"commercial",enabled:true}]);
   await chmod(members,0o777);assert.equal(policy.authorize(claims(staff),now),null);assert.equal(policy.authorize(claims(owner),now)?.role,"owner");
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test("staff adapter refuses duplicate creation without listing or retrying",async()=>{
+ let calls=0;
+ const a=staffIdentityAdapter({ownerSubject:owner,groupId:group,token:async()=>"fixture-token-value-123456",loadCa:async()=>"fixture-ca"},async c=>{
+  calls++;assert.equal(c.method,"POST");assert.equal(c.path,"/admin/realms/mobility-connection/users");return {status:409};
+ });
+ await assert.rejects(a.createDisabled(input,"a".repeat(32)+"!Aa7"),/STAFF_DUPLICATE/);
+ await assert.rejects(a.enableNew(staff,input));assert.equal(calls,1);
+});
+test("staff adapter rejects hidden additional group membership",async()=>{
+ let updates=0;
+ const a=staffIdentityAdapter({ownerSubject:owner,groupId:group,token:async()=>"fixture-token-value-123456",loadCa:async()=>"fixture-ca"},async c=>{
+  if(c.method==="POST")return {status:201,location:"/admin/realms/mobility-connection/users/"+staff};
+  if(c.method==="PUT"){updates++;return {status:204};}
+  if(c.path.endsWith("/groups/count"))return {status:200,body:{count:2}};
+  if(c.path.endsWith("/groups"))return {status:200,body:[{id:group,path:"/mobility-web-staff"}]};
+  return {status:200,body:{id:staff,username:input.email,email:input.email,firstName:input.firstName,lastName:input.lastName,enabled:false,emailVerified:false,requiredActions:["UPDATE_PASSWORD","CONFIGURE_TOTP"]}};
+ });
+ await assert.rejects(a.createDisabled(input,"a".repeat(32)+"!Aa7"));
+ await assert.rejects(a.enableNew(staff,input));assert.equal(updates,0);
 });

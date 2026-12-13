@@ -37,17 +37,18 @@ export function staffIdentityAdapter(config:{ownerSubject:string;groupId:string;
   const u=user.parse(expect(await call("GET",base+"/users/"+id),200));
   if(u.id!==id||u.username!==input.email||u.email!==input.email||u.firstName!==input.firstName||u.lastName!==input.lastName||u.enabled!==enabled||u.emailVerified||JSON.stringify([...u.requiredActions].sort())!==JSON.stringify(actions))throw Error("STAFF_IDENTITY_MISMATCH");
   const groups=z.array(z.object({id:uuid,path:z.string()}).passthrough()).parse(expect(await call("GET",base+"/users/"+id+"/groups"),200));
-  if(groups.length!==1||groups[0].id!==group||groups[0].path!==groupPath)throw Error("STAFF_GROUP_MISMATCH");
+  const count=z.object({count:z.literal(1)}).parse(expect(await call("GET",base+"/users/"+id+"/groups/count"),200));
+  if(count.count!==1||groups.length!==1||groups[0].id!==group||groups[0].path!==groupPath)throw Error("STAFF_GROUP_MISMATCH");
  };
  return {
   async createDisabled(raw:StaffEnrollment,password:string){
    const input=enrollment.parse(raw);
    if(!/^[A-Za-z0-9_-]{32}!Aa7$/.test(password)||pending.size>=100)throw Error("STAFF_CREATE_INVALID");
-   const q=new URLSearchParams({username:input.email,exact:"true",max:"2"});
-   if(z.array(z.unknown()).parse(expect(await call("GET",base+"/users?"+q),200)).length)throw Error("STAFF_DUPLICATE");
-   const eq=new URLSearchParams({email:input.email,exact:"true",max:"2"});
-   if(z.array(z.unknown()).parse(expect(await call("GET",base+"/users?"+eq),200)).length)throw Error("STAFF_DUPLICATE");
+   // Do not request global user search privileges. Keycloak enforces unique
+   // usernames and emails; production must certify duplicateEmailsAllowed=false.
+   // A conflict or uncertain create is never retried or resolved by name.
    const res=await call("POST",base+"/users",{username:input.email,email:input.email,firstName:input.firstName,lastName:input.lastName,enabled:false,emailVerified:false,requiredActions:actions,groups:[groupPath],credentials:[{type:"password",value:password,temporary:true}]});
+   if(res.status===409)throw Error("STAFF_DUPLICATE");
    expect(res,201);
    if(!res.location)throw Error("STAFF_CREATE_UNCERTAIN");
    const u=new URL(res.location,"https://127.0.0.1:18446");

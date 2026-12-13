@@ -42,7 +42,10 @@ def run():
     before=expected(adm(ownerpath),200);require(before["enabled"] is False)
     stage="FGAP_ENABLE"
     expected(adm(BASE,"PUT",{"adminPermissionsEnabled":True}),204)
-    require(expected(adm(BASE),200)["adminPermissionsEnabled"] is True)
+    realm=expected(adm(BASE),200)
+    require(realm["adminPermissionsEnabled"] is True)
+    require(realm.get("duplicateEmailsAllowed") is False)
+    require(realm.get("registrationAllowed") is False)
     stage="STAFF_GROUPS"
     group=created(adm(BASE+"/groups","POST",{"name":"mobility-web-staff"}))
     other=created(adm(BASE+"/groups","POST",{"name":"mobility-fixture-outside"}))
@@ -93,13 +96,40 @@ def run():
     email="mobility-fixture-staff@example.invalid"
     template=dict(username=email,email=email,firstName="Fixture",lastName="Staff",enabled=False,emailVerified=False,requiredActions=["UPDATE_PASSWORD","CONFIGURE_TOTP"],groups=["/mobility-web-staff"],credentials=[dict(type="password",value=secrets.token_urlsafe(24)+"!Aa7",temporary=True)])
     staff=created(delegated(BASE+"/users","POST",template))
+    print("MOBILITY_FGAP_STAFF_CREATED_DISABLED",flush=True)
+    stage="STAFF_EXACT_READ"
     path=BASE+"/users/"+staff
     u=expected(delegated(path),200);require(u["id"]==staff and u["enabled"] is False and set(u["requiredActions"])=={"UPDATE_PASSWORD","CONFIGURE_TOTP"})
+    stage="STAFF_GROUP_READ"
     gs=expected(delegated(path+"/groups"),200);require(len(gs)==1 and gs[0]["id"]==group)
-    # Match the production adapter's exact username and email queries.
+    require(expected(delegated(path+"/groups/count"),200)["count"]==1)
+    actual=expected(adm(path+"/groups"),200)
+    require(len(actual)==1 and actual[0]["id"]==group)
+    stage="NO_GLOBAL_USER_QUERY"
+    # No realm-management query-users/view-users/manage-users role. Exact UUID
+    # readback is sufficient; user creation itself enforces uniqueness.
+    expected(delegated(BASE+"/users"),403)
     for field in ("username","email"):
-        rows=expected(delegated(BASE+"/users?"+urlencode({field:email,"exact":"true","max":"2"})),200)
-        require(len(rows)==1 and rows[0]["id"]==staff)
+        expected(delegated(BASE+"/users?"+urlencode({field:email,"exact":"true","max":"2"})),403)
+    expected(delegated(ownerpath),403)
+    stage="DUPLICATE_BOUNDARY"
+    expected(delegated(BASE+"/users","POST",template),409)
+    outside_email="mobility-fixture-private@example.invalid"
+    outside=created(adm(BASE+"/users","POST",{
+        **template,"username":outside_email,"email":outside_email,
+        "groups":["/mobility-fixture-outside"]
+    }))
+    outside_path=BASE+"/users/"+outside
+    expected(delegated(outside_path),403)
+    new_name="mobility-fixture-collision@example.invalid"
+    expected(delegated(BASE+"/users","POST",{
+        **template,"username":new_name,"email":outside_email
+    }),409)
+    require(expected(adm(BASE+"/users?"+urlencode({"username":new_name,"exact":"true"})),200)==[])
+    require(len(expected(adm(BASE+"/users?"+urlencode({"email":outside_email,"exact":"true"})),200))==1)
+    require(expected(adm(outside_path),200)["enabled"] is False)
+    print("MOBILITY_FGAP_DUPLICATES_DENIED_WITHOUT_GLOBAL_QUERY",flush=True)
+    stage="STAFF_ENABLE"
     expected(delegated(path,"PUT",{"enabled":True}),204)
     require(expected(delegated(path),200)["enabled"] is True)
     print("MOBILITY_FGAP_STAFF_CREATE_ENABLE_OK",flush=True)

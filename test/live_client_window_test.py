@@ -37,7 +37,7 @@ class LocalWindow(unittest.TestCase):
                              exclusive_confirmed=confirmed,
                              preflight=step("preflight"), arm_close=step("arm"),
                              verify_guard=step("guard"), publish_window=step("publish"),
-                             enable_issuer=step("enable"), start_sockets=step("start"),
+                             activate=step("activate"),
                              verify_ready=step("ready"), close_local=step("close"))
         except (ValueError, RuntimeError):
             return events, None
@@ -55,7 +55,7 @@ class LocalWindow(unittest.TestCase):
     def test_open_order_and_no_implicit_consent(self):
         events, end = self.exercise()
         self.assertEqual(events, ["preflight", "arm", "guard", "publish", "guard",
-                                  "enable", "guard", "start", "guard", "ready"])
+                                  "activate", "guard", "ready"])
         self.assertEqual(end, NOW + 300)
         self.assertEqual(self.exercise(confirmed=False), ([], None))
 
@@ -67,18 +67,17 @@ class LocalWindow(unittest.TestCase):
             self.assertEqual(self.exercise(handoff=h), (["preflight"], None))
 
     def test_partial_failure_closes_once_and_never_retries(self):
-        for failure in ("arm", "guard", "publish", "enable", "start", "ready"):
+        for failure in ("arm", "guard", "publish", "activate", "ready"):
             events, end = self.exercise(failure=failure)
             self.assertIsNone(end)
             self.assertEqual(events[-1], "close")
             self.assertEqual(events.count("close"), 1)
-            self.assertLessEqual(events.count("enable"), 1)
-            self.assertLessEqual(events.count("start"), 1)
+            self.assertLessEqual(events.count("activate"), 1)
 
     def test_slow_enable_or_ready_fails_closed(self):
-        events, end = self.exercise(delays={"enable": 181})
+        events, end = self.exercise(delays={"activate": 181})
         self.assertIsNone(end)
-        self.assertNotIn("start", events)
+        self.assertNotIn("ready", events)
         self.assertEqual(events[-1], "close")
         events, end = self.exercise(delays={"ready": 181})
         self.assertIsNone(end)

@@ -1,0 +1,12 @@
+# Candidate only; no Install section. Explicit deployment/activation required.
+[Unit]
+Description=Mobility private staff enrollment socket
+[Socket]
+ListenStream=/run/mobility-staff-enrollment.sock
+FileDescriptorName=staff-enrollment
+SocketUser=root
+SocketGroup=mobility-web
+SocketMode=0660
+RemoveOnStop=yes
+Backlog=8
+Service=mobility-staff-enrollment.service

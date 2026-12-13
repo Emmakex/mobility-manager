@@ -1,0 +1,36 @@
+# Candidate only; no Install section. Never install or start before custody review.
+[Unit]
+Description=Mobility restricted staff enrollment
+Requires=mobility-staff-enrollment.socket mobility-owner-session.socket
+After=mobility-staff-enrollment.socket mobility-owner-session.socket
+[Service]
+Type=simple
+User=mobility-staff
+Group=mobility-staff-read
+WorkingDirectory=/opt/mobility-staff-enrollment/app
+Sockets=mobility-staff-enrollment.socket
+LoadCredential=client.json:/etc/mobility-staff/client.json
+LoadCredential=tls.crt:/etc/mobility-staff/tls.crt
+ExecStart=/opt/mobility-runtime/node/bin/node --experimental-strip-types /opt/mobility-staff-enrollment/app/src/runtime/staff-enrollment-runtime.ts
+Restart=no
+TimeoutStopSec=150s
+UMask=0077
+ReadWritePaths=/var/lib/mobility-staff/members /var/lib/mobility-staff/audit
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+CapabilityBoundingSet=
+AmbientCapabilities=
+LimitCORE=0
+MemoryMax=256M
+TasksMax=32
+UnsetEnvironment=NODE_OPTIONS NODE_PATH

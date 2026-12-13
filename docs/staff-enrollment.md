@@ -13,3 +13,7 @@ Keycloak 26.8 documentation confirms that new users can be created directly in a
 ## 11B.3 — Current main integration
 
 Ported PR #28 onto 0443ee1 without replacing the current client-review IPC, socket FD restrictions, session rechecks or uncertain-operation response. Staff enrollment remains opt-in at routing and web controller boundaries; no production entrypoint or credential is enabled. The original PR remains as history until this replacement passes review. Real dedicated worker, policy proof, enrollment and recovery remain required before deployment.
+
+## 11B.5 — Admin API audience on Keycloak 26.8.2
+
+CI 49112833356 used Keycloak 26.8.2 and failed at STAFF_CREATION with HTTP 401. The official upgrade guide (https://www.keycloak.org/docs/26.8.2/upgrading/) requires the built-in kc-admin-api scope and the realm Admin API audience. The disposable lab now assigns only that optional scope to the dedicated client, requests it explicitly, checks the token claims without printing credentials, verifies unscoped access is refused and preserves all existing FGAP positive/negative tests. No broad realm-management roles or disabled audience checking. This is a candidate correction; provider acceptance depends on the new CI. No production configuration changed.

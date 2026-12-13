@@ -116,7 +116,8 @@ def check_file(api, file_id, kind):
     item = api.file(file_id)
     require(isinstance(item, dict) and item.get("id") == file_id and item.get("mimeType") == kind
             and item.get("ownedByMe") is True and not item.get("driveId")
-            and item.get("trashed") is False and item.get("capabilities", {}).get("canShare") is True,
+            and item.get("trashed") is False
+            and (kind != SHEET or item.get("capabilities", {}).get("canShare") is True),
             "DRIVE_FILE_OWNERSHIP_OR_TYPE")
     return item
 
@@ -233,9 +234,11 @@ def main():
         cutoff, receipt = sys.argv[3:5]
         grant_body(cutoff, dt.datetime.now(UTC))
         # Approval comes from an interactive owner terminal, not the token pipe.
-        with open("/dev/tty", "r+", encoding="utf-8") as tty:
-            tty.write("Grant the dedicated writer temporary Editor access to this entire workbook. Type AUTHORIZE EXPIRING DRIVE GRANT: ")
-            tty.flush()
+        require(os.environ.get("GITHUB_ACTIONS") != "true", "DRIVE_GRANT_CI_FORBIDDEN")
+        with open("/dev/tty", "w", encoding="utf-8") as prompt:
+            prompt.write("Grant the dedicated writer temporary Editor access to this entire workbook. Type AUTHORIZE EXPIRING DRIVE GRANT: ")
+            prompt.flush()
+        with open("/dev/tty", "r", encoding="utf-8") as tty:
             require(tty.readline().strip() == "AUTHORIZE EXPIRING DRIVE GRANT", "DRIVE_GRANT_NOT_AUTHORIZED")
     raw = sys.stdin.buffer.read(8195)
     require(len(raw) <= 8194, "DRIVE_TOKEN_INPUT_LIMIT")

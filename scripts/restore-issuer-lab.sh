@@ -131,13 +131,19 @@ if [[ "$DUAL" == dual || "$DUAL" == enrolled || "$DUAL" == active ]]; then
   "${AS_OPERATOR[@]}" env -i PATH=/usr/bin:/bin HOME="$HOME" /usr/bin/python3 "$ROOT/scripts/check-private-connection-realm.py" "$CHECK" "$DIR"
   if [[ "$DUAL" == enrolled || "$DUAL" == active ]]; then
     mkdir -m 700 "$WORK/project-resource" "$WORK/project-proxy"
-    PYTHONPATH="$ROOT/scripts" python3 - "$DIR" "$WORK" <<'PY'
+    PYTHONPATH="$ROOT/scripts" python3 - "$DIR" "$WORK" "$DUAL" <<'PY'
 import sys,pathlib
 from prepare_connection_resource import project as resource
 from prepare_proxy_public_config import project as proxy
-d,w=map(pathlib.Path,sys.argv[1:])
+d,w=map(pathlib.Path,sys.argv[1:3])
 resource(d/"connection",d,w/"project-resource")
-proxy(d/"connection",w/"project-proxy")
+active=sys.argv[3]=="active"
+proxy(d/"connection",w/"project-proxy","status-web" if active else "status")
+if active:
+    p=d/"connection-proxy-callback.json"
+    assert p.is_file() and not p.is_symlink() and p.stat().st_uid==__import__("os").getuid() and p.stat().st_mode&0o777==0o600 and 0<p.stat().st_size<=4096
+    assert p.read_bytes()==(w/"project-proxy/proxy-callback.json").read_bytes()
+    print("MOBILITY_RESTORED_ACTIVE_WEB_PROXY_PROJECTION_MATCH")
 print("MOBILITY_RESTORED_STATUS_PROJECTION_OK")
 PY
     echo MOBILITY_POST_ENROLLMENT_RESTORE_OK

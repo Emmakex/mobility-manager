@@ -101,7 +101,9 @@ if [[ "$DUAL" == enrolled || "$DUAL" == active ]]; then
   NAMES+=(connection-owner-enrollment.json)
   mkdir -m 700 "$WORK/project-resource" "$WORK/project-proxy"
   python3 "$ROOT/scripts/prepare_connection_resource.py" "$WORK/project-resource"
-  python3 "$ROOT/scripts/prepare_proxy_public_config.py" "$WORK/project-proxy"
+  PROFILE=status
+  if [[ "$DUAL" == active ]]; then PROFILE=status-web; fi
+  python3 "$ROOT/scripts/prepare_proxy_public_config.py" "$WORK/project-proxy" "$PROFILE"
   if [[ "$MODE" == apply ]]; then
     for name in resource.json issuer-trust.pem proxy-callback.json; do
       sudo -n test -f "/etc/mobility-connection/$name"
@@ -111,6 +113,11 @@ if [[ "$DUAL" == enrolled || "$DUAL" == active ]]; then
     sudo -n cmp -s "$WORK/project-resource/issuer-trust.pem" /etc/mobility-connection/issuer-trust.pem || fail GATEWAY_TRUST_PROJECTION_MISMATCH
     sudo -n cmp -s "$WORK/project-proxy/proxy-callback.json" /etc/mobility-connection/proxy-callback.json || fail PROXY_CALLBACK_PROJECTION_MISMATCH
     echo MOBILITY_INSTALLED_STATUS_PROJECTION_MATCH
+  fi
+  if [[ "$DUAL" == active ]]; then
+    install -m 0600 "$WORK/project-proxy/proxy-callback.json" "$WORK/data/connection-proxy-callback.json"
+    NAMES+=(connection-proxy-callback.json)
+    echo MOBILITY_ACTIVE_WEB_PROXY_PROJECTION_CAPTURED
   fi
 fi
 # Logical consistent snapshot of the dedicated database. No live SQL mutation.

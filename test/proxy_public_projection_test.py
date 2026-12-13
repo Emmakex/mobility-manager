@@ -21,6 +21,17 @@ class PublicProjectionTests(unittest.TestCase):
         for name in ("password","rpSecret","clientSecret","subject"):
             self.assertNotIn(self.source[name],p.read_text())
         with self.assertRaises(ValueError):project(self.package,self.out)
+    def test_active_web_projection_matches_installer(self):
+        expected={"profile":"status-web","callback":STABLE_CALLBACK}
+        self.assertEqual(project(self.package,self.out,"status-web"),expected)
+        p=self.out/"proxy-callback.json"
+        self.assertEqual(p.read_bytes(),(json.dumps(expected,separators=(",",":"))+"\n").encode())
+        self.assertEqual(p.stat().st_mode&0o777,0o600)
+        for name in ("password","rpSecret","clientSecret","subject"):
+            self.assertNotIn(self.source[name],p.read_text())
+    def test_invalid_profile_refused(self):
+        with self.assertRaises(ValueError):project(self.package,self.out,"anything")
+        self.assertFalse(any(self.out.iterdir()))
     def test_refuse_nonprivate_destination(self):
         self.out.chmod(0o755)
         with self.assertRaises(ValueError):project(self.package,self.out)

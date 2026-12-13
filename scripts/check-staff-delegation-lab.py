@@ -3,6 +3,7 @@
 import os, json, pathlib, ssl, http.client, secrets, uuid, sys, base64
 from urllib.parse import urlencode, urlsplit
 from connection_realm_config import load_production_package
+from staff_provisioning import stage_disabled
 if os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted":
     raise SystemExit("CI_ONLY")
 ROOT=pathlib.Path.home()/".mobility-identity-staging"
@@ -46,32 +47,18 @@ def run():
     require(realm["adminPermissionsEnabled"] is True)
     require(realm.get("duplicateEmailsAllowed") is False)
     require(realm.get("registrationAllowed") is False)
-    stage="STAFF_GROUPS"
-    group=created(adm(BASE+"/groups","POST",{"name":"mobility-web-staff"}))
-    other=created(adm(BASE+"/groups","POST",{"name":"mobility-fixture-outside"}))
-    stage="SERVICE_ACCOUNT"
+    stage="DISABLED_PROVISIONING"
     secret=secrets.token_hex(32)
     client="mobility-staff-enroller"
-    cid=created(adm(BASE+"/clients","POST",dict(clientId=client,secret=secret,enabled=True,protocol="openid-connect",publicClient=False,serviceAccountsEnabled=True,standardFlowEnabled=False,directAccessGrantsEnabled=False,implicitFlowEnabled=False,fullScopeAllowed=False,defaultClientScopes=[],optionalClientScopes=[])))
-    service=expected(adm(BASE+"/clients/"+cid+"/service-account-user"),200)["id"]
-    perm=expected(adm(BASE+"/clients?"+urlencode({"clientId":"admin-permissions"})),200)
-    require(len(perm)==1)
-    authz=BASE+"/clients/"+perm[0]["id"]+"/authz/resource-server"
-    stage="STAFF_POLICY"
-    expected(adm(authz+"/policy/user","POST",dict(name="mobility-staff-service-only",logic="POSITIVE",users=[service])),201)
-    expected(adm(authz+"/permission/scope","POST",dict(name="mobility-staff-group-only",resourceType="Groups",resources=[group],scopes=["view","view-members","manage-members","manage-membership"],policies=["mobility-staff-service-only"])),201)
-    stage="ADMIN_API_SCOPE"
-    # Keycloak 26.8.2 requires the built-in scope AND the realm Admin API audience.
-    # Assign it only to this disposable client, as an optional scope; no admin roles.
-    scopes=expected(adm(BASE+"/client-scopes"),200)
-    matches=[s for s in scopes if s.get("name")=="kc-admin-api"]
-    require(len(matches)==1 and matches[0].get("protocol")=="openid-connect")
-    scope_id=str(uuid.UUID(matches[0]["id"]))
-    expected(adm(BASE+"/clients/"+cid+"/optional-client-scopes/"+scope_id,"PUT"),204)
-    optional=expected(adm(BASE+"/clients/"+cid+"/optional-client-scopes"),200)
-    defaults=expected(adm(BASE+"/clients/"+cid+"/default-client-scopes"),200)
-    require([s["id"] for s in optional]==[scope_id] and not defaults)
-    require(expected(adm(BASE+"/clients/"+cid),200)["fullScopeAllowed"] is False)
+    result=stage_disabled(adm,secret,lambda kind,ident: None)
+    cid=result["clientId"];service=result["serviceSubject"];group=result["groupId"]
+    require(expected(adm(BASE+"/clients/"+cid),200)["enabled"] is False)
+    blocked=call(TOKEN,"POST",dict(grant_type="client_credentials",client_id=client,client_secret=secret,scope="kc-admin-api"))
+    require(blocked[0] in (400,401,403))
+    print("MOBILITY_FGAP_DISABLED_PROVISIONING_OK",flush=True)
+    stage="DISPOSABLE_ACTIVATION"
+    expected(adm(BASE+"/clients/"+cid,"PUT",{"enabled":True}),204)
+    other=created(adm(BASE+"/groups","POST",{"name":"mobility-fixture-outside"}))
     stage="UNSCOPED_TOKEN_DENIED"
     grant=dict(grant_type="client_credentials",client_id=client,client_secret=secret)
     unscoped=expected(call(TOKEN,"POST",grant),200)["access_token"]

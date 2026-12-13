@@ -164,5 +164,35 @@ class OwnerWindow(unittest.TestCase):
         self.assertNotIn("MOBILITY_DRIVE_PERMISSION_REMOVAL_OBSERVED", emitted)
 
 
+class QuotaProject(unittest.TestCase):
+    def test_fixed_project_header_on_every_method(self):
+        from drive_writer_permission import DriveAPI
+        class Response:
+            def __init__(self, status, data):
+                self.status, self.data = status, data
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, n):
+                return self.data
+        class Opener:
+            def __init__(self):
+                self.requests = []
+            def open(self, request, timeout):
+                self.requests.append(request)
+                if request.get_method() == "DELETE":
+                    return Response(204, b"")
+                return Response(200, b"{}")
+        api = DriveAPI("synthetic_token_not_a_credential")
+        api._opener = Opener()
+        api.request("GET", "about", {"fields": "user(emailAddress)"})
+        api.request("POST", "files/fixture/permissions", {}, {"role": "writer"})
+        api.request("DELETE", "files/fixture/permissions/fixture", {})
+        self.assertEqual(len(api._opener.requests), 3)
+        for request in api._opener.requests:
+            self.assertEqual(request.get_header("X-goog-user-project"), "kairoseth-mobility-manager")
+            self.assertTrue(request.full_url.startswith("https://www.googleapis.com/drive/v3/"))
+
 if __name__ == "__main__":
     unittest.main()

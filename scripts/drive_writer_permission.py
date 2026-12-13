@@ -20,6 +20,7 @@ EMAIL = re.compile(r"[^\s@]+@[^\s@]+")
 FIELDS = "nextPageToken,permissions(id,type,role,emailAddress,deleted,expirationTime,pendingOwner,permissionDetails)"
 MAX_BODY = 262144
 MAX_EXPIRY = 900
+QUOTA_PROJECT = "kairoseth-mobility-manager"
 
 
 def require(ok):
@@ -55,7 +56,8 @@ class DriveAPI:
         url = "https://www.googleapis.com/drive/v3/" + path
         if query:
             url += "?" + urllib.parse.urlencode(query)
-        headers = {"Authorization": "Bearer " + self._token, "Accept": "application/json"}
+        headers = {"Authorization": "Bearer " + self._token, "Accept": "application/json",
+                   "X-Goog-User-Project": QUOTA_PROJECT}
         payload = None
         if body is not None:
             payload = json.dumps(body, separators=(",", ":")).encode()

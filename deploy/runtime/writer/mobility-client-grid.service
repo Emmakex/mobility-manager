@@ -9,7 +9,7 @@ User=mobility-runtime
 Group=mobility-runtime
 WorkingDirectory=/opt/mobility-client-writer/app
 EnvironmentFile=/etc/mobility-runtime/runtime.env
-ExecStart=/opt/mobility-runtime/node/bin/node --dns-result-order=ipv4first --experimental-strip-types /opt/mobility-client-writer/app/src/runtime/client-grid-runtime.ts
+ExecStart=/opt/mobility-runtime/node/bin/node --dns-result-order=ipv4first --no-network-family-autoselection --experimental-strip-types /opt/mobility-client-writer/app/src/runtime/client-grid-runtime.ts
 Restart=no
 TimeoutStopSec=30s
 UMask=0077

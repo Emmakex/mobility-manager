@@ -43,16 +43,19 @@ def deadline(expiry, now):
     return expiry - CLOSE_MARGIN
 
 
-def hold_window(guard, expiry, *, now, confirm, wait, emit):
+def hold_window(guard, expiry, *, now, confirm, wait, emit, interrupted=lambda: False):
     """One bounded permission attempt. A failed cleanup remains uncertain."""
     guard.inspect()
     end = deadline(expiry, now())
     require(confirm("AUTHORIZE DRIVE WINDOW " + str(expiry)) is True)
     end = deadline(expiry, now())
+    require(not interrupted())
     # grant() already performs independent cleanup on an ambiguous create.
     # Do not retry create or silently treat an ambiguous grant as closed.
     guard.grant(expiry, approved=True)
     try:
+        if interrupted():
+            raise InterruptedError("OWNER_WINDOW_INTERRUPTED")
         emit("MOBILITY_DRIVE_WINDOW_OPEN")
         emit("DRIVE_EXPIRY_EPOCH=" + str(expiry))
         emit("DRIVE_CLOSE_DEADLINE_EPOCH=" + str(end))
@@ -60,15 +63,13 @@ def hold_window(guard, expiry, *, now, confirm, wait, emit):
         if now() >= end:
             raise RuntimeError("DRIVE_WINDOW_ALREADY_ELAPSED")
         wait(end)
+        if interrupted():
+            raise InterruptedError("OWNER_WINDOW_INTERRUPTED")
     finally:
         guard.close(approved=True)
         emit("MOBILITY_DRIVE_PERMISSION_REMOVAL_OBSERVED")
         emit("RECHECK_CLOUD_LOCAL_TOKEN_EXPIRY_AND_JOURNAL")
     # Observed control-plane closure only, not a proof of effective propagation.
-
-
-def interrupt(signum, frame):
-    raise InterruptedError("OWNER_WINDOW_INTERRUPTED")
 
 
 def main():
@@ -115,6 +116,15 @@ def main():
 
         print("PROPOSED_DRIVE_EXPIRY_UTC=" + iso(args.expires_at), flush=True)
 
+        # Defer asynchronous termination to explicit safe points. In particular,
+        # a signal between grant return and finally entry must not skip cleanup,
+        # and a second signal must not interrupt the revoke/readback.
+        stopping = False
+
+        def request_stop(signum, frame):
+            nonlocal stopping
+            stopping = True
+
         def wait(end):
             # Also use monotonic elapsed time to prevent wall-clock rollback
             # from extending this terminal's local hold.
@@ -122,7 +132,7 @@ def main():
             monotonic_end = time.monotonic() + budget
             tty_out.write("Press Enter to close now; automatic local close starts before expiry.\n")
             tty_out.flush()
-            while True:
+            while not stopping:
                 remaining = min(end - time.time(), monotonic_end - time.monotonic())
                 if remaining <= 0:
                     return
@@ -132,9 +142,10 @@ def main():
                     return
 
         for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-            signal.signal(sig, interrupt)
+            signal.signal(sig, request_stop)
         hold_window(guard, args.expires_at, now=lambda: int(time.time()),
-                    confirm=confirm, wait=wait, emit=lambda x: print(x, flush=True))
+                    confirm=confirm, wait=wait, emit=lambda x: print(x, flush=True),
+                    interrupted=lambda: stopping)
 
 
 if __name__ == "__main__":

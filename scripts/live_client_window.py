@@ -62,7 +62,7 @@ def make_window(handoff, now, owner_subject, workbook_id, window_id):
 
 def open_local(*, handoff, owner_subject, workbook_id, window_id, now,
                exclusive_confirmed, preflight, arm_close, verify_guard,
-               publish_window, enable_issuer, start_sockets, verify_ready,
+               publish_window, activate, verify_ready,
                close_local):
     """Fail closed on any opening error; never retry or remove evidence.
     The wrapper must obtain owner/workbook from trusted local config,
@@ -84,10 +84,7 @@ def open_local(*, handoff, owner_subject, workbook_id, window_id, now,
         publish_window(window)  # root-only O_EXCL and fsync; no overwrite
         verify_guard(deadline)
         require(deadline - now() >= 150)
-        enable_issuer()
-        verify_guard(deadline)
-        require(deadline - now() >= 120)
-        start_sockets()
+        activate()  # one cancelable job: issuer enable AND socket/service start
         verify_guard(deadline)
         require(deadline - now() >= 120)
         verify_ready()

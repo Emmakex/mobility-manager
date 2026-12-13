@@ -16,7 +16,8 @@ test("reader launch profiles preserve the certified IPv4 flags and exact roles",
   ])assert.ok(read(path).split("\n").includes("ExecStart="+node+" "+flags+" --experimental-strip-types "+script),path);
   assert.ok(read("scripts/install-remote-records.sh").includes("Environment=MOBILITY_REMOTE_RECORDS=enabled"));
   assert.ok(!read("deploy/runtime/mobility-connection-gateway.service").includes(flags));
-  assert.ok(!read("deploy/runtime/writer/mobility-client-review.service").includes(flags));
+  assert.ok(read("deploy/runtime/writer/mobility-client-review.service").split("\n").includes("ExecStart="+node+" "+flags+" --experimental-strip-types /opt/mobility-client-writer/app/src/runtime/client-review-runtime.ts"));
+  assert.ok(read("deploy/runtime/writer/mobility-client-review.service").split("\n").includes("RestrictAddressFamilies=AF_UNIX AF_INET"));
 });
 
 test("pinned Node accepts the scoped startup flags",()=>{

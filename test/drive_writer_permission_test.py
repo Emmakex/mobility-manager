@@ -163,6 +163,29 @@ class OwnerWindow(unittest.TestCase):
         self.assertEqual(api.calls, ["create", "delete"])
         self.assertNotIn("MOBILITY_DRIVE_PERMISSION_REMOVAL_OBSERVED", emitted)
 
+    def test_deferred_stop_after_grant_closes_without_announcing_open(self):
+        from owner_drive_window import hold_window
+        api, guard = Boundary().setup_guard()
+        emitted = []
+        checks = iter((False, True))
+        with self.assertRaises(InterruptedError):
+            hold_window(guard, NOW+600, now=lambda: NOW,
+                        confirm=lambda phrase: True,
+                        wait=lambda end: self.fail("interrupted window must not wait"),
+                        emit=emitted.append, interrupted=lambda: next(checks))
+        self.assertEqual(api.calls, ["create", "delete"])
+        self.assertNotIn("MOBILITY_DRIVE_WINDOW_OPEN", emitted)
+        self.assertIn("MOBILITY_DRIVE_PERMISSION_REMOVAL_OBSERVED", emitted)
+
+    def test_stop_before_grant_does_not_mutate(self):
+        from owner_drive_window import hold_window
+        api, guard = Boundary().setup_guard()
+        with self.assertRaises(ValueError):
+            hold_window(guard, NOW+600, now=lambda: NOW,
+                        confirm=lambda phrase: True, wait=lambda end: None,
+                        emit=lambda msg: None, interrupted=lambda: True)
+        self.assertEqual(api.calls, [])
+
 
 class QuotaProject(unittest.TestCase):
     def test_fixed_project_header_on_every_method(self):

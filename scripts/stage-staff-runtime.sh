@@ -18,7 +18,6 @@ DATA=/var/lib/mobility-staff
 UNIT=mobility-staff-enrollment
 UNITS=/etc/systemd/system
 SOURCE="$REPO/deploy/runtime/staff"
-WEB=/opt/mobility-web/app
 NODE=/opt/mobility-runtime/node/bin/node
 stage=BASELINE
 [[ "$("$NODE" --version)" == v22.16.0 ]] || fail NODE_VERSION
@@ -55,8 +54,8 @@ if getent passwd mobility-staff >/dev/null; then echo STAFF_USER_PRESENT; presen
 if getent group mobility-staff-read >/dev/null; then echo STAFF_GROUP_PRESENT; present=$((present+1)); else echo STAFF_GROUP_ABSENT; fi
 [[ "$present" == 0 || "$present" == "$total" ]] || fail PARTIAL_STAGE_REVIEW_REQUIRED
 stage=DEPENDENCIES
-[[ -f "$WEB/package-lock.json" && -d "$WEB/node_modules" ]] || fail WEB_DEPENDENCIES_MISSING
-cmp -s "$REPO/package-lock.json" "$WEB/package-lock.json" || fail PACKAGE_LOCK_MISMATCH
+[[ -f "$REPO/package-lock.json" && -d "$REPO/node_modules" && ! -L "$REPO/node_modules" ]] || fail PREPARED_DEPENDENCIES_MISSING
+python3 "$REPO/scripts/check-staff-dependency-lock.py" "$REPO" || fail DEPENDENCY_LOCK_MISMATCH
 echo MOBILITY_STAFF_DEPENDENCIES_MATCH
 [[ -f /etc/mobility-connection/issuer-trust.pem && ! -L /etc/mobility-connection/issuer-trust.pem && "$(stat -c '%U:%G:%a' /etc/mobility-connection/issuer-trust.pem)" == root:root:444 ]] || fail TRUST_CUSTODY
 if [[ "$present" == 0 && "$MODE" == plan ]]; then
@@ -73,9 +72,9 @@ if [[ "$present" == 0 ]]; then
  install -d -o mobility-staff -g mobility-staff-read -m 0750 "$DATA/members"
  install -d -o mobility-staff -g mobility-staff-read -m 0700 "$DATA/audit"
  cp -a "$REPO/src" "$APP/app/"
- cp -a "$WEB/node_modules" "$APP/app/"
+ cp -a "$REPO/node_modules" "$APP/app/"
  install -m 0644 "$REPO/package.json" "$REPO/package-lock.json" "$APP/app/"
- chown -R root:root "$APP"
+ chown -hR root:root "$APP"
  chmod -R a+rX,go-w "$APP"
  install -o root -g root -m 0600 "$STAGING/client.json" "$CONF/client.json"
  install -o root -g root -m 0600 /etc/mobility-connection/issuer-trust.pem "$CONF/tls.crt"
@@ -104,6 +103,7 @@ done
 diff -qr "$REPO/src" "$APP/app/src" >/dev/null || fail SOURCE_MISMATCH
 cmp -s "$REPO/package-lock.json" "$APP/app/package-lock.json" || fail INSTALLED_LOCK_MISMATCH
 cmp -s "$REPO/package.json" "$APP/app/package.json" || fail INSTALLED_PACKAGE_MISMATCH
+python3 "$REPO/scripts/check-staff-dependency-lock.py" "$APP/app" || fail INSTALLED_DEPENDENCY_LOCK_MISMATCH
 [[ -z "$(find "$APP" -xdev \( ! -user root -o ! -group root -o \( ! -type l -a -perm /022 \) \) -print -quit)" ]] || fail APPLICATION_CUSTODY
 for s in service socket; do
  p="$UNITS/$UNIT.$s"

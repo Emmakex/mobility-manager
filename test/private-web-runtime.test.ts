@@ -90,3 +90,17 @@ test("real loopback proxy preserves login transaction cookie and exact callback 
    }finally{await proxy.close();}
  }finally{await web.close();}
 });
+
+test("opt-in runtime staff membership cannot override bootstrap owner",()=>{
+ const subject="11111111-1111-4111-8111-111111111111",staff="22222222-2222-4222-8222-222222222222";
+ const membership={workspaceId:"mobility-owner",ownerSubject:subject,members:[{subject,role:"owner",enabled:true}]};
+ const raw=JSON.stringify({clientSecret:"a".repeat(64),membership});
+ const now=Date.now();
+ const claims={active:true,iss:WEB_ISSUER,sub:staff,client_id:WEB_CLIENT,aud:WEB_CLIENT,scope:"openid",exp:Math.floor(now/1000)+120};
+ assert.equal(parseWebRuntimeConfig(raw).policy.authorize(claims,now),null);
+ assert.equal(parseWebRuntimeConfig(raw,owner=>{assert.equal(owner,subject);return [{subject:staff,role:"commercial",enabled:true}];}).policy.authorize(claims,now)?.role,"commercial");
+ assert.equal(parseWebRuntimeConfig(raw,()=>[{subject,role:"reader",enabled:true},{subject:staff,role:"commercial",enabled:true}]).policy.authorize(claims,now),null);
+ assert.equal(selectRoute("POST","/app/users",cb,true,true),null);
+ assert.equal(selectRoute("POST","/app/users",cb,true,true,true)?.target,"web");
+ assert.equal(selectRoute("POST","/app/users?x=1",cb,true,true,true),null);
+});

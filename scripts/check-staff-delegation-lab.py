@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 # CI-only disposable Keycloak realm: verify FGAP v2 with a real service-account token.
-import os, json, pathlib, ssl, http.client, secrets, uuid, sys, base64
+import os, json, pathlib, ssl, http.client, secrets, uuid, sys, base64, subprocess
 from urllib.parse import urlencode, urlsplit
 from connection_realm_config import load_production_package
 from staff_provisioning import stage_disabled
@@ -64,6 +64,12 @@ def run():
     unscoped=expected(call(TOKEN,"POST",grant),200)["access_token"]
     expected(call(ownerpath,token=unscoped),401)
     del unscoped
+    stage="ACTUAL_RUNTIME_TOKEN_CONTRACT"
+    # Exercise the actual TypeScript supplier against the disposable provider.
+    script=pathlib.Path(__file__).resolve().parent/"check-staff-runtime-token.mjs"
+    check=subprocess.run(["node","--experimental-strip-types",str(script)],input=json.dumps({"clientSecret":secret,"serviceSubject":service,"ca":(ROOT/"tls.crt").read_text()}),text=True,capture_output=True,timeout=15)
+    require(check.returncode==0 and check.stdout.strip()=="MOBILITY_STAFF_RUNTIME_TOKEN_CONTRACT_OK")
+    print("MOBILITY_STAFF_RUNTIME_TOKEN_CONTRACT_OK",flush=True)
     stage="SERVICE_TOKEN"
     token=expected(call(TOKEN,"POST",{**grant,"scope":"kc-admin-api"}),200)["access_token"]
     # Decode only for diagnostic assertions, never as an authorization decision.

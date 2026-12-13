@@ -32,14 +32,14 @@ def first_handler(routes):
         return first_handler(h.get("routes", []))
     return h
 
-def connection_route(routes, review=False):
+def connection_route(routes, review=False, staff=False):
     # Follow the first unconditional route wrapper produced by the Caddyfile route directive.
     require(isinstance(routes, list) and routes)
     first = routes[0]
     match = first.get("match")
     if match:
         if review:
-            require(match == [{"path": ["/app/clients"], "method": ["POST"]}])
+            require(match == [{"path": ["/app/clients","/app/users"] if staff else ["/app/clients"], "method": ["POST"]}])
             require(len(routes) >= 2)
             general = routes[1]
             match = general.get("match", [])
@@ -49,7 +49,7 @@ def connection_route(routes, review=False):
         return [first]
     handlers = first.get("handle", [])
     require(len(handlers) == 1 and handlers[0].get("handler") == "subroute")
-    return connection_route(handlers[0].get("routes", []), review)
+    return connection_route(handlers[0].get("routes", []), review, staff)
 
 def canonicalize_route_groups(servers):
     """Rename only generated HTTP route groups, preserving their global partition.
@@ -80,7 +80,8 @@ def canonicalize_route_groups(servers):
         visit_routes(server.get("errors", {}).get("routes", []))
 
 
-def inspect(config, candidate, review=False, normalize_groups=False):
+def inspect(config, candidate, review=False, normalize_groups=False, staff=False):
+    require(not staff or review)
     require(not review or candidate)
     servers = config["apps"]["http"]["servers"]
     found = []
@@ -95,7 +96,7 @@ def inspect(config, candidate, review=False, normalize_groups=False):
     if candidate:
         handlers = route.get("handle", [])
         require(len(handlers) == 1 and handlers[0].get("handler") == "subroute")
-        connections = connection_route(handlers[0].get("routes", []), review)
+        connections = connection_route(handlers[0].get("routes", []), review, staff)
         for index, connection in enumerate(connections):
             h = connection.get("handle", [])
             require(h)
@@ -128,12 +129,12 @@ def inspect(config, candidate, review=False, normalize_groups=False):
 if __name__ == "__main__":
     try:
         require(len(sys.argv) == 2 and sys.argv[1] in (
-            "baseline", "candidate", "review", "candidate-groups", "review-groups"
+            "baseline", "candidate", "review", "candidate-groups", "review-groups", "staff", "staff-groups"
         ))
         mode = sys.argv[1]
         print(inspect(json.load(sys.stdin), mode != "baseline",
-                      mode in ("review", "review-groups"),
-                      normalize_groups=mode.endswith("-groups")))
+                      mode in ("review", "review-groups", "staff", "staff-groups"),
+                      normalize_groups=mode.endswith("-groups"), staff=mode.startswith("staff")))
     except Exception:
         print("MOBILITY_EDGE_SCOPE_CHECK_FAILED", file=sys.stderr)
         sys.exit(1)

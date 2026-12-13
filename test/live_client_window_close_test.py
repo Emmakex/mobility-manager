@@ -3,9 +3,11 @@
 import pathlib
 import sys
 import unittest
+import os
+import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
-from close_live_client_window import close_local, UNITS, ENABLE, SOCKETS
+from close_live_client_window import close_local, UNITS, ENABLE, SOCKETS, seal_closure, SEAL
 
 
 class LocalClosure(unittest.TestCase):
@@ -42,6 +44,19 @@ class LocalClosure(unittest.TestCase):
             self.assertLess(calls.index(("systemctl", "stop", ENABLE)), calls.index(("systemctl", "stop", *UNITS)))
             self.assertLess(calls.index(("systemctl", "stop", ENABLE)), calls.index(("disable",)))
         return errors
+
+    def test_closure_seal_is_persistent_and_rejects_symlink(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            seal_closure(root, os.getuid(), os.getgid())
+            marker = root / SEAL
+            self.assertEqual(marker.read_text(), "closing\n")
+            self.assertEqual(marker.stat().st_mode & 0o777, 0o600)
+            seal_closure(root, os.getuid(), os.getgid())
+            marker.unlink()
+            marker.symlink_to(root / "absent")
+            with self.assertRaises(ValueError):
+                seal_closure(root, os.getuid(), os.getgid())
 
     def test_normal(self):
         self.assertEqual(self.exercise(), [])

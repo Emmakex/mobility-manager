@@ -93,8 +93,9 @@ def main():
     with os.fdopen(fd,"r") as f:
         s=os.fstat(f.fileno());require(stat.S_ISREG(s.st_mode) and s.st_uid==os.getuid() and s.st_size<4096)
         require(f.read().strip().split()==[digest,"identity.tar.gpg"])
-    with open("/dev/tty","r+") as tty:
+    with open("/dev/tty","w") as tty:
         tty.write("Verified encrypted backup and exclusive owner maintenance required. Enable FGAP if needed and stage only a disabled staff service? Type STAGE DISABLED STAFF IDENTITY: ");tty.flush()
+    with open("/dev/tty","r") as tty:
         require(tty.readline().strip()=="STAGE DISABLED STAFF IDENTITY")
     work=HOME/".mobility-staff-staging"
     work.mkdir(mode=0o700,exist_ok=False)
@@ -103,7 +104,7 @@ def main():
     # Persist secret privately before any provider mutation, to support reconciliation.
     save(work/"secret.json",{"clientSecret":secret})
     def record(kind,ident):
-        save(work/(kind+".json"),{"kind":kind,"id":ident})
+        save(work/("receipt-"+kind+".json"),{"kind":kind,"id":ident})
     stage="FGAP"
     if realm.get("adminPermissionsEnabled") is not True:
         expected(adm(BASE,"PUT",{"adminPermissionsEnabled":True}),204)

@@ -97,14 +97,14 @@ def main():
         print("NO_CRM_WRITES")
         return
     # Positive modes require a separate explicit confirmation in the local TTY.
-    with open("/dev/tty", "r+", buffering=1) as tty:
-        require(tty.isatty())
+    with open("/dev/tty", "r") as tty_in, open("/dev/tty", "w", buffering=1) as tty_out:
+        require(tty_in.isatty() and tty_out.isatty())
 
         def confirm(phrase):
-            tty.write("Confirm exact workbook and dedicated writer. No manual edits until full closure and reconciliation.\n")
-            tty.write("Type " + phrase + ": ")
-            tty.flush()
-            return tty.readline().rstrip("\r\n") == phrase
+            tty_out.write("Confirm exact workbook and dedicated writer. No manual edits until full closure and reconciliation.\n")
+            tty_out.write("Type " + phrase + ": ")
+            tty_out.flush()
+            return tty_in.readline().rstrip("\r\n") == phrase
 
         if args.mode == "close":
             require(confirm("CLOSE DRIVE WRITER"))
@@ -120,15 +120,15 @@ def main():
             # from extending this terminal's local hold.
             budget = max(0, end - int(time.time()))
             monotonic_end = time.monotonic() + budget
-            tty.write("Press Enter to close now; automatic local close starts before expiry.\n")
-            tty.flush()
+            tty_out.write("Press Enter to close now; automatic local close starts before expiry.\n")
+            tty_out.flush()
             while True:
                 remaining = min(end - time.time(), monotonic_end - time.monotonic())
                 if remaining <= 0:
                     return
-                ready, _, _ = select.select([tty], [], [], min(remaining, 1))
+                ready, _, _ = select.select([tty_in], [], [], min(remaining, 1))
                 if ready:
-                    tty.readline()
+                    tty_in.readline()
                     return
 
         for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):

@@ -51,11 +51,14 @@ elif a[:4]==["iam","workload-identity-pools","providers","update-oidc"]:
 else: sys.exit("UNEXPECTED_MOCK_COMMAND")
 '''
 class StagedWindow(unittest.TestCase):
-    def exercise(self,abort,readback="normal",queued_input=False):
+    def exercise(self,abort,readback="normal",queued_input=False,live=False,ready=True):
         with tempfile.TemporaryDirectory() as td:
             root=pathlib.Path(td)
             scripts=root/"scripts"; scripts.mkdir()
-            for name in ("cloud-account-window.sh","cloud_account_policy.py","cloud_sts_condition.py"):
+            script_name="cloud-live-client-window.sh" if live else "cloud-account-window.sh"
+            consent=b"LIVE-CLOUD-STAGED" if live else b"ACCOUNT-ONLY-STAGED"
+            opened_marker=b"LIVE_CLOUD_WINDOW_OPEN" if live else b"CLOUD_ACCOUNT_WINDOW_OPEN"
+            for name in (script_name,"cloud_account_policy.py","cloud_sts_condition.py"):
                 shutil.copyfile(ROOT/"scripts"/name,scripts/name)
             # Other baseline/close helpers have their own tests. Here the exact
             # account policy and provider checks use the real offline modules.
@@ -69,9 +72,9 @@ class StagedWindow(unittest.TestCase):
                 p=bin_dir/name;p.write_text(MOCK);p.chmod(0o755)
             env=dict(os.environ,HOME=td,PATH=str(bin_dir)+":"+os.environ["PATH"],MOCK_STATE=str(state),MOCK_ABORT_WAIT="1" if abort else "0",MOCK_READBACK=readback,MOBILITY_GOOGLE_PROJECT="kairoseth-mobility-manager")
             master,slave=pty.openpty()
-            proc=subprocess.Popen(["bash",str(scripts/"cloud-account-window.sh"),"--authorize-staged-account-only",str(identity)],env=env,stdin=slave,stdout=slave,stderr=slave)
+            proc=subprocess.Popen(["bash",str(scripts/script_name),"--authorize-live-cloud-window" if live else "--authorize-staged-account-only",str(identity)],env=env,stdin=slave,stdout=slave,stderr=slave)
             os.close(slave)
-            output=b""; confirmed=False; closed=False
+            output=b""; confirmed=False; closed=False; readiness_sent=False
             try:
                 deadline=time.monotonic()+20
                 while time.monotonic()<deadline:
@@ -82,9 +85,11 @@ class StagedWindow(unittest.TestCase):
                             raise
                         if not chunk: break
                         output+=chunk
-                        if not confirmed and b"Type ACCOUNT-ONLY-STAGED" in output:
-                            os.write(master,b"ACCOUNT-ONLY-STAGED\n"+(b"\n" if queued_input else b""));confirmed=True
-                        if not closed and b"CLOUD_ACCOUNT_WINDOW_OPEN" in output:
+                        if not confirmed and b"Type "+consent in output:
+                            os.write(master,consent+b"\n"+(b"\n" if queued_input else b""));confirmed=True
+                        if live and not readiness_sent and b"Type DRIVE-AND-LOCAL-READY" in output:
+                            os.write(master,b"DRIVE-AND-LOCAL-READY\n" if ready else b"ABORT\n");readiness_sent=True
+                        if not closed and opened_marker in output:
                             if not queued_input: os.write(master,b"\n")
                             closed=True
                     if proc.poll() is not None: break
@@ -98,14 +103,14 @@ class StagedWindow(unittest.TestCase):
             self.assertTrue(result["provider"]["disabled"])
             self.assertEqual(result["policy"]["bindings"],[])
             events=result["events"]
-            if abort:
+            if abort or (live and not ready):
                 self.assertNotEqual(rc,0)
                 self.assertEqual(events,["grant","wait","disable-provider","disable-account","revoke"])
-                self.assertNotIn(b"CLOUD_ACCOUNT_WINDOW_OPEN",output)
+                self.assertNotIn(opened_marker,output)
             elif readback in ("stale-always","invalid"):
                 self.assertNotEqual(rc,0)
                 self.assertEqual(events,["grant","wait","enable-account","disable-provider","disable-account","revoke"])
-                self.assertNotIn(b"CLOUD_ACCOUNT_WINDOW_OPEN",output)
+                self.assertNotIn(opened_marker,output)
                 self.assertIn(b"ACCOUNT_ENABLE_NOT_CONFIRMED" if readback=="stale-always" else b"ACCOUNT_ENABLE_READBACK_INVALID",output)
                 self.assertEqual(result["readbacks"],3 if readback=="stale-always" else 1)
             else:
@@ -113,11 +118,16 @@ class StagedWindow(unittest.TestCase):
                 self.assertEqual(events,["grant","wait","enable-account","enable-provider","disable-provider","disable-account","revoke"])
                 self.assertTrue(closed)
                 self.assertIn(b"ACCOUNT_OPERATOR_WAITING_FOR_CLOSE",output)
-                handoff=re.search(rb"COPY_TO_OVH: bash scripts/run-local-writer-pilot.sh --authorize-account-only 123456789 ([0-9]+) ([0-9]+)",output)
+                handoff=re.search(rb"LIVE_CLOUD_HANDOFF=123456789 ([0-9]+) ([0-9]+)" if live else rb"COPY_TO_OVH: bash scripts/run-local-writer-pilot.sh --authorize-account-only 123456789 ([0-9]+) ([0-9]+)",output)
                 self.assertIsNotNone(handoff)
                 opened,deadline=map(int,handoff.groups())
-                self.assertGreaterEqual(deadline-opened,120)
-                self.assertLessEqual(deadline-opened,180)
+                self.assertGreaterEqual(deadline-opened,210 if live else 120)
+                self.assertLessEqual(deadline-opened,360 if live else 180)
+                if live:
+                    cutoff=re.search(rb"IAM_ISSUANCE_CUTOFF_EPOCH=([0-9]+)",output)
+                    self.assertIsNotNone(cutoff)
+                    self.assertLessEqual(deadline+300,int(cutoff.group(1)))
+                    self.assertNotIn(b"COPY_TO_OVH:",output)
                 self.assertIn(b"CLOUD_ACCOUNT_WINDOW_CLOSED_BY_INPUT",output)
                 self.assertIn(b"ACCOUNT_OPERATOR_WAIT_ELAPSED_SECONDS=",output)
                 self.assertIn(b"CLOUD_ACCOUNT_NORMAL_CLOSE_STARTED",output)
@@ -139,4 +149,8 @@ class StagedWindow(unittest.TestCase):
     def test_stale_readback_recovers_without_second_enable(self): self.exercise(False,"stale-once")
     def test_unconfirmed_enable_closes_without_provider_open(self): self.exercise(False,"stale-always")
     def test_invalid_readback_closes_immediately(self): self.exercise(False,"invalid")
+    def test_live_window_has_second_checkpoint_and_bounded_handoff(self): self.exercise(False,live=True)
+    def test_live_window_rejected_readiness_never_activates(self): self.exercise(False,live=True,ready=False)
+    def test_live_window_failed_wait_closes(self): self.exercise(True,live=True)
+    def test_live_window_unconfirmed_account_never_opens_provider(self): self.exercise(False,"stale-always",live=True)
 if __name__=="__main__":unittest.main()

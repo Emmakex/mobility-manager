@@ -37,8 +37,9 @@ class LocalClosure(unittest.TestCase):
 
         errors = close_local(run, disable, lambda path: socket_exists and path == SOCKETS[0])
         self.assertIn(("disable",), calls)
-        self.assertEqual(calls[0], ("systemctl", "stop", *UNITS))
+        self.assertEqual(calls[0], ("systemctl", "show", ENABLE, "-p", "LoadState", "--value"))
         if enable_present:
+            self.assertLess(calls.index(("systemctl", "stop", ENABLE)), calls.index(("systemctl", "stop", *UNITS)))
             self.assertLess(calls.index(("systemctl", "stop", ENABLE)), calls.index(("disable",)))
         return errors
 

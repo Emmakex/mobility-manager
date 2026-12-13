@@ -1,0 +1,145 @@
+# Copyright (c) 2026 Eduardo Yauri. All rights reserved.
+"""Owner-local Drive window; no CRM data access, token persistence or automatic retry.
+Use only an independently authorized owner OAuth access token on stdin.
+No login, OAuth scope expansion or cloud/OVH activation performed by this script.
+"""
+import argparse
+import json
+import os
+import select
+import signal
+import stat
+import sys
+import time
+
+from drive_writer_permission import DriveAPI, WriterPermission, MAX_EXPIRY, iso, require
+
+MIN_WINDOW = 390
+CLOSE_MARGIN = 30
+
+
+def read_config(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        s = os.fstat(fd)
+        require(stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and
+                s.st_uid == os.getuid() and stat.S_IMODE(s.st_mode) == 0o600)
+        require(0 < s.st_size <= 4096)
+        with os.fdopen(os.dup(fd), "rb") as f:
+            data = f.read(4097)
+        after = os.fstat(fd)
+        require(len(data) == s.st_size == after.st_size and s.st_mtime_ns == after.st_mtime_ns)
+        config = json.loads(data)
+        require(isinstance(config, dict) and
+                set(config) == {"fileId", "workbookSha256", "ownerEmail"})
+        return config
+    finally:
+        os.close(fd)
+
+
+def deadline(expiry, now):
+    require(type(expiry) is int and type(now) is int)
+    require(MIN_WINDOW <= expiry - now <= MAX_EXPIRY)
+    return expiry - CLOSE_MARGIN
+
+
+def hold_window(guard, expiry, *, now, confirm, wait, emit):
+    """One bounded permission attempt. A failed cleanup remains uncertain."""
+    guard.inspect()
+    end = deadline(expiry, now())
+    require(confirm("AUTHORIZE DRIVE WINDOW " + str(expiry)) is True)
+    end = deadline(expiry, now())
+    # grant() already performs independent cleanup on an ambiguous create.
+    # Do not retry create or silently treat an ambiguous grant as closed.
+    guard.grant(expiry, approved=True)
+    try:
+        emit("MOBILITY_DRIVE_WINDOW_OPEN")
+        emit("DRIVE_EXPIRY_EPOCH=" + str(expiry))
+        emit("DRIVE_CLOSE_DEADLINE_EPOCH=" + str(end))
+        emit("DRIVE_READBACK_VERIFIED")
+        if now() >= end:
+            raise RuntimeError("DRIVE_WINDOW_ALREADY_ELAPSED")
+        wait(end)
+    finally:
+        guard.close(approved=True)
+        emit("MOBILITY_DRIVE_PERMISSION_REMOVAL_OBSERVED")
+        emit("RECHECK_CLOUD_LOCAL_TOKEN_EXPIRY_AND_JOURNAL")
+    # Observed control-plane closure only, not a proof of effective propagation.
+
+
+def interrupt(signum, frame):
+    raise InterruptedError("OWNER_WINDOW_INTERRUPTED")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Owner-operated exact workbook permission boundary")
+    parser.add_argument("mode", choices=("plan", "window", "close"))
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--expires-at", type=int)
+    args = parser.parse_args()
+    require(os.getuid() != 0 and not os.environ.get("GITHUB_ACTIONS"))
+    require((args.expires_at is not None) == (args.mode == "window"))
+    config = read_config(args.config)
+    # Token via an approved local process pipe only, not argv, env, file or logs.
+    require(not sys.stdin.isatty())
+    raw = sys.stdin.buffer.read(8195)
+    require(20 <= len(raw) <= 8194)
+    token = raw.decode("ascii").strip()
+    del raw
+    guard = WriterPermission(DriveAPI(token), config["fileId"],
+                             config["workbookSha256"], config["ownerEmail"],
+                             lambda: int(time.time()))
+    del token
+    if args.mode == "plan":
+        guard.inspect()
+        print("MOBILITY_OWNER_DRIVE_PLAN_OK")
+        print("NO_PERMISSION_CHANGES")
+        print("NO_CRM_WRITES")
+        return
+    # Positive modes require a separate explicit confirmation in the local TTY.
+    with open("/dev/tty", "r+", buffering=1) as tty:
+        require(tty.isatty())
+
+        def confirm(phrase):
+            tty.write("Confirm exact workbook and dedicated writer. No manual edits until full closure and reconciliation.\n")
+            tty.write("Type " + phrase + ": ")
+            tty.flush()
+            return tty.readline().rstrip("\r\n") == phrase
+
+        if args.mode == "close":
+            require(confirm("CLOSE DRIVE WRITER"))
+            guard.close(approved=True)
+            print("MOBILITY_DRIVE_PERMISSION_REMOVAL_OBSERVED")
+            print("RECHECK_CLOUD_LOCAL_TOKEN_EXPIRY_AND_JOURNAL")
+            return
+
+        print("PROPOSED_DRIVE_EXPIRY_UTC=" + iso(args.expires_at), flush=True)
+
+        def wait(end):
+            # Also use monotonic elapsed time to prevent wall-clock rollback
+            # from extending this terminal's local hold.
+            budget = max(0, end - int(time.time()))
+            monotonic_end = time.monotonic() + budget
+            tty.write("Press Enter to close now; automatic local close starts before expiry.\n")
+            tty.flush()
+            while True:
+                remaining = min(end - time.time(), monotonic_end - time.monotonic())
+                if remaining <= 0:
+                    return
+                ready, _, _ = select.select([tty], [], [], min(remaining, 1))
+                if ready:
+                    tty.readline()
+                    return
+
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(sig, interrupt)
+        hold_window(guard, args.expires_at, now=lambda: int(time.time()),
+                    confirm=confirm, wait=wait, emit=lambda x: print(x, flush=True))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except BaseException:
+        print("MOBILITY_OWNER_DRIVE_CHECK_OR_CLOSURE_REQUIRED", file=sys.stderr)
+        sys.exit(1)

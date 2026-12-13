@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Eduardo Yauri. All rights reserved.
 # CI-only disposable Keycloak realm: verify FGAP v2 with a real service-account token.
-import os, json, pathlib, ssl, http.client, secrets, uuid, sys
+import os, json, pathlib, ssl, http.client, secrets, uuid, sys, base64
 from urllib.parse import urlencode, urlsplit
 from connection_realm_config import load_production_package
 if os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted":
@@ -57,8 +57,37 @@ def run():
     stage="STAFF_POLICY"
     expected(adm(authz+"/policy/user","POST",dict(name="mobility-staff-service-only",logic="POSITIVE",users=[service])),201)
     expected(adm(authz+"/permission/scope","POST",dict(name="mobility-staff-group-only",resourceType="Groups",resources=[group],scopes=["view","view-members","manage-members","manage-membership"],policies=["mobility-staff-service-only"])),201)
+    stage="ADMIN_API_SCOPE"
+    # Keycloak 26.8.2 requires the built-in scope AND the realm Admin API audience.
+    # Assign it only to this disposable client, as an optional scope; no admin roles.
+    scopes=expected(adm(BASE+"/client-scopes"),200)
+    matches=[s for s in scopes if s.get("name")=="kc-admin-api"]
+    require(len(matches)==1 and matches[0].get("protocol")=="openid-connect")
+    scope_id=str(uuid.UUID(matches[0]["id"]))
+    expected(adm(BASE+"/clients/"+cid+"/optional-client-scopes/"+scope_id,"PUT"),204)
+    optional=expected(adm(BASE+"/clients/"+cid+"/optional-client-scopes"),200)
+    defaults=expected(adm(BASE+"/clients/"+cid+"/default-client-scopes"),200)
+    require([s["id"] for s in optional]==[scope_id] and not defaults)
+    require(expected(adm(BASE+"/clients/"+cid),200)["fullScopeAllowed"] is False)
+    stage="UNSCOPED_TOKEN_DENIED"
+    grant=dict(grant_type="client_credentials",client_id=client,client_secret=secret)
+    unscoped=expected(call(TOKEN,"POST",grant),200)["access_token"]
+    expected(call(ownerpath,token=unscoped),401)
+    del unscoped
     stage="SERVICE_TOKEN"
-    token=expected(call(TOKEN,"POST",dict(grant_type="client_credentials",client_id=client,client_secret=secret)),200)["access_token"]
+    token=expected(call(TOKEN,"POST",{**grant,"scope":"kc-admin-api"}),200)["access_token"]
+    # Decode only for diagnostic assertions, never as an authorization decision.
+    payload=token.split(".")[1]
+    claims=json.loads(base64.urlsafe_b64decode(payload+"="*(-len(payload)%4)))
+    issuer=claims["iss"]
+    require(isinstance(issuer,str) and issuer.endswith("/realms/mobility-connection"))
+    audience=issuer.removesuffix("/realms/mobility-connection")+BASE
+    aud=claims.get("aud",[])
+    require(audience in ([aud] if isinstance(aud,str) else aud))
+    require("kc-admin-api" in claims.get("scope","").split())
+    require(claims.get("azp")==client and claims.get("sub")==service)
+    require(not claims.get("resource_access",{}).get("realm-management",{}).get("roles",[]))
+    print("MOBILITY_FGAP_ADMIN_API_SCOPE_AND_AUDIENCE_OK",flush=True)
     def delegated(path,method="GET",body=None):return call(path,method,body,token)
     stage="STAFF_CREATION"
     email="mobility-fixture-staff@example.invalid"

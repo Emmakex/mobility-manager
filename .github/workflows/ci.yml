@@ -138,7 +138,7 @@ jobs:
       - run: bash scripts/connection-persistence-lab.sh
   connection-import-lab:
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v4
         with:

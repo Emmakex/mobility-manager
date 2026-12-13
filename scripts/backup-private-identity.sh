@@ -4,13 +4,15 @@ set -Eeuo pipefail
 set +x
 umask 077
 MODE="${1:-}"
-[[ "$(id -u)" != 0 && ( "$#" == 1 || ( "$#" == 2 && ( "$2" == dual || "$2" == enrolled ) ) ) ]] || { echo OPERATOR_REQUIRED; exit 1; }
+[[ "$(id -u)" != 0 && ( "$#" == 1 || ( "$#" == 2 && ( "$2" == dual || "$2" == enrolled || "$2" == active ) ) ) ]] || { echo OPERATOR_REQUIRED; exit 1; }
 case "$MODE" in
   apply) [[ "${GITHUB_ACTIONS:-}" != true ]] || exit 1;;
   lab) [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || exit 1;;
   *) echo INVALID_MODE; exit 1;;
 esac
 DUAL="${2:-}"
+CHECK=live-enrolled
+if [[ "$DUAL" == active ]]; then CHECK=live-active; fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export MOBILITY_IDENTITY_DIR="$HOME/.mobility-identity-staging"
 DIR="$MOBILITY_IDENTITY_DIR"
@@ -31,12 +33,12 @@ DB="$(docker inspect --format '{{.Id}}' "$DB")"
 [[ "$(docker inspect --format '{{json .HostConfig.PortBindings}}' "$DB")" =~ ^(\{\}|null)$ ]] || fail DATABASE_PORT_EXPOSURE
 [[ "$(docker inspect --format '{{.HostConfig.PublishAllPorts}}' "$DB")" == false ]] || fail DATABASE_PUBLISH_ALL
 COUNT="$(docker exec "$DB" psql -X -At -v ON_ERROR_STOP=1 -U mobilityidentity -d mobilityidentity -c "SELECT count(*) FROM realm WHERE name='mobility-connection';")"
-if [[ "$DUAL" == dual || "$DUAL" == enrolled ]]; then
+if [[ "$DUAL" == dual || "$DUAL" == enrolled || "$DUAL" == active ]]; then
   [[ "$COUNT" == 1 && "$(node --version)" == v22.16.0 ]] || fail DUAL_BACKUP_BASELINE_INVALID
   [[ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge 4194304 ]] || fail ISSUER_RESTORE_MEMORY_HEADROOM
   CONNECTION="$HOME/.mobility-connection-staging"
   [[ -f "$CONNECTION/public-identity.json" && ! -L "$CONNECTION/public-identity.json" ]] || fail CONNECTION_PUBLIC_IDENTITY_MISSING
-  # This archive format is intentionally limited to the disabled-owner, pre-gateway stage.
+  # The legacy dual mode is intentionally limited to the disabled-owner, pre-gateway stage.
   if [[ "$DUAL" == dual ]]; then
     python3 "$ROOT/scripts/check-private-connection-realm.py" live
     [[ ! -e /etc/mobility-connection && ! -L /etc/mobility-connection ]] || fail GATEWAY_BACKUP_FORMAT_REQUIRED
@@ -86,7 +88,7 @@ if [[ "$MODE" == apply ]]; then
   sudo -n -k cat /etc/mobility-runtime/runtime.env > "$WORK/data/runtime.env"
   NAMES+=(runtime.env)
 fi
-if [[ "$DUAL" == dual || "$DUAL" == enrolled ]]; then
+if [[ "$DUAL" == dual || "$DUAL" == enrolled || "$DUAL" == active ]]; then
   for name in private.json realm.json public-identity.json; do
     [[ -f "$CONNECTION/$name" && ! -L "$CONNECTION/$name" && "$(stat -c '%u' "$CONNECTION/$name")" == "$(id -u)" ]] || fail CONNECTION_BACKUP_FILE_INVALID
     [[ "$(stat -c '%s' "$CONNECTION/$name")" -le 65536 ]] || fail CONNECTION_BACKUP_FILE_TOO_LARGE
@@ -94,8 +96,8 @@ if [[ "$DUAL" == dual || "$DUAL" == enrolled ]]; then
     NAMES+=("connection-$name")
   done
 fi
-if [[ "$DUAL" == enrolled ]]; then
-  python3 "$ROOT/scripts/check-private-connection-realm.py" live-enrolled "$WORK/data"
+if [[ "$DUAL" == enrolled || "$DUAL" == active ]]; then
+  python3 "$ROOT/scripts/check-private-connection-realm.py" "$CHECK" "$WORK/data"
   NAMES+=(connection-owner-enrollment.json)
   mkdir -m 700 "$WORK/project-resource" "$WORK/project-proxy"
   python3 "$ROOT/scripts/prepare_connection_resource.py" "$WORK/project-resource"
@@ -115,8 +117,8 @@ fi
 docker exec "$DB" pg_dump -U mobilityidentity -d mobilityidentity -Fc --no-owner --no-acl > "$WORK/data/identity.dump" 2>"$WORK/dump.stderr" || fail DATABASE_DUMP_FAILED
 [[ -s "$WORK/data/identity.dump" && "$(stat -c '%s' "$WORK/data/identity.dump")" -le 104857600 ]] || fail BACKUP_DUMP_SIZE
 NAMES+=(identity.dump)
-if [[ "$DUAL" == enrolled ]]; then
-  python3 "$ROOT/scripts/check-private-connection-realm.py" live-enrolled "$WORK/data"
+if [[ "$DUAL" == enrolled || "$DUAL" == active ]]; then
+  python3 "$ROOT/scripts/check-private-connection-realm.py" "$CHECK" "$WORK/data"
 fi
 BACKUPS="$HOME/.mobility-backups"
 if [[ ! -e "$BACKUPS" && ! -L "$BACKUPS" ]]; then mkdir -m 700 "$BACKUPS"; fi
@@ -171,7 +173,7 @@ PY
 echo MOBILITY_ISOLATED_POSTGRES_RESTORE_OK
 docker rm -f -v "$LAB" >/dev/null
 LAB=""
-if [[ "$DUAL" == dual || "$DUAL" == enrolled ]]; then
+if [[ "$DUAL" == dual || "$DUAL" == enrolled || "$DUAL" == active ]]; then
   bash "$ROOT/scripts/restore-issuer-lab.sh" "$WORK/restore" "$DUAL"
 elif [[ "$MODE" == lab ]]; then
   bash "$ROOT/scripts/restore-issuer-lab.sh" "$WORK/restore"
@@ -180,8 +182,9 @@ mv "$OUT/candidate.tar.gpg" "$OUT/identity.tar.gpg"
 (cd "$OUT" && sha256sum identity.tar.gpg > SHA256SUMS && sha256sum -c SHA256SUMS)
 chmod 600 "$OUT/identity.tar.gpg" "$OUT/SHA256SUMS"
 echo MOBILITY_PRIVATE_IDENTITY_BACKUP_OK
-if [[ "$DUAL" == dual || "$DUAL" == enrolled ]]; then echo MOBILITY_DUAL_REALM_BACKUP_OK; fi
-if [[ "$DUAL" == enrolled ]]; then echo MOBILITY_POST_ENROLLMENT_BACKUP_OK; fi
+if [[ "$DUAL" == dual || "$DUAL" == enrolled || "$DUAL" == active ]]; then echo MOBILITY_DUAL_REALM_BACKUP_OK; fi
+if [[ "$DUAL" == enrolled || "$DUAL" == active ]]; then echo MOBILITY_POST_ENROLLMENT_BACKUP_OK; fi
+if [[ "$DUAL" == active ]]; then echo MOBILITY_ACTIVE_OWNER_BACKUP_OK; fi
 printf 'BACKUP_DIRECTORY=%s\n' "$OUT"
 echo NO_LIVE_DATABASE_RESTORE
 echo NO_GOOGLE_WIF_CHANGES

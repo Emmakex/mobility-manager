@@ -131,8 +131,10 @@ def main():
     if mode=="plan":
         print("NO_KEYCLOAK_CONFIG_CHANGES\nNO_STAFF_ACCOUNTS\nNO_CRM_WRITES");return
     stage="CONSENT"
-    with open("/dev/tty","r+") as tty:
+    # A terminal is not seekable: use separate read/write handles, as in provisioning.
+    with open("/dev/tty","w") as tty:
         tty.write("After verifying Dashboard and Usuarios as owner in your browser, close other owner tabs and avoid concurrent operations. Enable staff enrollment persistently? Type ENABLE STAFF ENROLLMENT: ");tty.flush()
+    with open("/dev/tty","r") as tty:
         require(tty.readline().strip()=="ENABLE STAFF ENROLLMENT")
     closed()
     stage="ACTIVATE"

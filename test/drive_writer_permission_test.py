@@ -119,5 +119,50 @@ class Boundary(unittest.TestCase):
         self.assertEqual(len(api.file), 3)
 
 
+
+class OwnerWindow(unittest.TestCase):
+    def exercise(self, *, consent=True, failure=None, expiry=NOW+600):
+        from owner_drive_window import hold_window
+        api, guard = Boundary().setup_guard()
+        emitted = []
+        def wait(end):
+            self.assertEqual(end, expiry-30)
+            if failure == "interrupt":
+                raise InterruptedError()
+            if failure == "delete-fails":
+                api.failure = failure
+        try:
+            hold_window(guard, expiry, now=lambda: NOW,
+                        confirm=lambda phrase: consent and phrase == "AUTHORIZE DRIVE WINDOW "+str(expiry),
+                        wait=wait, emit=emitted.append)
+            result = True
+        except (ValueError, InterruptedError, TimeoutError):
+            result = False
+        return api, emitted, result
+
+    def test_owner_window_closes_after_hold(self):
+        api, emitted, result = self.exercise()
+        self.assertTrue(result)
+        self.assertEqual(api.calls, ["create", "delete"])
+        self.assertIn("MOBILITY_DRIVE_PERMISSION_REMOVAL_OBSERVED", emitted)
+
+    def test_owner_window_rejects_missing_consent_or_invalid_expiry(self):
+        for opts in ({"consent": False}, {"expiry": NOW+389}, {"expiry": NOW+901}):
+            api, emitted, result = self.exercise(**opts)
+            self.assertFalse(result)
+            self.assertEqual(api.calls, [])
+            self.assertEqual(emitted, [])
+
+    def test_owner_window_interrupt_closes_and_failed_revoke_is_uncertain(self):
+        api, emitted, result = self.exercise(failure="interrupt")
+        self.assertFalse(result)
+        self.assertEqual(api.calls, ["create", "delete"])
+        self.assertIn("MOBILITY_DRIVE_PERMISSION_REMOVAL_OBSERVED", emitted)
+        api, emitted, result = self.exercise(failure="delete-fails")
+        self.assertFalse(result)
+        self.assertEqual(api.calls, ["create", "delete"])
+        self.assertNotIn("MOBILITY_DRIVE_PERMISSION_REMOVAL_OBSERVED", emitted)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -30,3 +30,8 @@ Each gate requires evidence; mocks do not prove production readiness. No automat
 ## 1.0 internal release freeze (2026-12-13)
 
 Owner requested completion without new features. PRs #65–67 integrated: delegated identity lab passed, owner-verified staff IPC and isolated runtime/audit guard passed CI; staff functionality still disabled in production. Client writer controllers and isolated Drive permission pilot validated, no live CRM writes. Release gates: disabled staff identity staging, host custody and restricted activation/first login, single reviewed real client write and closure/reconciliation, verified recovery and release. Further modules, automation and commercial features deferred. Do not tag 1.0.0 as operational before actual evidence. 
+
+
+## Internal release candidate evidence (2026-12-15)
+
+See [internal release acceptance](internal-release-1.0.0.md) for the production write, reconciliation, closure and backup evidence that supersedes earlier pending entries for this restricted pilot. Residual-token gate and candidate CI/release review remain pending. No new functionality or deployment.

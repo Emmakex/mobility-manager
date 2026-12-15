@@ -40,6 +40,7 @@ main>section>h2{border-bottom:1px solid var(--line);padding-bottom:.55rem}
 .line dd{min-width:0;overflow-wrap:anywhere}
 .table-wrap{max-width:100%;margin-block:1rem;scrollbar-color:#8797aa #edf2f7;scrollbar-width:auto}
 table{font-variant-numeric:tabular-nums}
+#membership-title+.table-wrap th:nth-child(2),#membership-title+.table-wrap td:nth-child(2){white-space:nowrap;overflow-wrap:normal}
 th,td{overflow-wrap:anywhere}
 tbody tr:nth-child(even){background:#f7f9fc}
 tbody tr:last-child>*{border-bottom:0}
@@ -112,10 +113,12 @@ export function source(asOf:string){
 
 export function membershipDirectory(members:readonly WebMembershipView[],enrollmentEnabled=false){
  const enabled=members.filter(m=>m.enabled).length;
- return '<p class="source" role="status">Política de acceso del espacio privado · Solo lectura</p>'+
+ let staffIndex=0;
+ const accounts=members.map(m=>({member:m,label:m.self?"Tu cuenta":"Empleado "+(++staffIndex)}));
+ return '<p class="source" role="status">Política de acceso del espacio privado · '+(enrollmentEnabled?"Creación supervisada de cuentas":"Solo lectura")+'</p>'+
  '<div class="metrics">'+metric("Cuentas configuradas",members.length,"Miembros del espacio empresarial")+metric("Habilitadas",enabled,"Según la política de acceso")+metric("Deshabilitadas",members.length-enabled,"Sin acceso al espacio")+'</div>'+
  '<section aria-labelledby="membership-title"><h2 id="membership-title">Directorio de usuarios</h2>'+
- table(["Cuenta","Referencia de identidad","Rol","Estado configurado","Módulos permitidos"],members.map(m=>[m.self?"Tu cuenta":"Cuenta configurada",m.subject,roles[m.role],m.enabled?"Habilitada":"Deshabilitada",m.modules.map(v=>labels[v]).join(", ")||"Ninguno"]),"Miembros autorizados del espacio")+'</section>'+
+ table(["Cuenta","Rol","Estado configurado","Módulos permitidos"],accounts.map(({member:m,label})=>[label,roles[m.role],m.enabled?"Habilitada":"Deshabilitada",m.modules.map(v=>labels[v]).join(", ")||"Ninguno"]),"Miembros autorizados del espacio")+'<details class="notice membership-technical"><summary>Referencias técnicas de identidad</summary><p>La numeración es únicamente orientativa en esta vista. La referencia de identidad es el identificador de cada cuenta.</p>'+table(["Cuenta","Referencia de identidad"],accounts.map(({member:m,label})=>[label,m.subject]),"Identificadores de cuentas")+'</details></section>'+
  '<section class="notice"><h2>Gestión de acceso</h2><p>El directorio muestra la política configurada en Mobility Manager, no el estado de las cuentas o sesiones en Keycloak. Una cuenta habilitada también necesita autenticarse correctamente.</p>'+(enrollmentEnabled?'<p>La edición y desactivación de cuentas todavía no están disponibles.</p>':'<p>La creación, edición, asignación de roles y desactivación de cuentas todavía no están disponibles.</p>')+'</section>';
 }
 

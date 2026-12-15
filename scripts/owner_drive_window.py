@@ -72,14 +72,33 @@ def hold_window(guard, expiry, *, now, confirm, wait, emit, interrupted=lambda: 
     # Observed control-plane closure only, not a proof of effective propagation.
 
 
+def coordinated_step(guard, mode, expiry, *, now, approved, emit):
+    """Owner coordinator port. Outer shell owns consent, deadline and cleanup."""
+    require(approved is True)
+    if mode == "coordinated-grant":
+        deadline(expiry, now())
+        guard.grant(expiry, approved=True)
+        require(expiry - now() >= MIN_WINDOW)
+        emit("MOBILITY_COORDINATED_DRIVE_GRANT_VERIFIED")
+    else:
+        require(mode == "coordinated-close" and expiry is None)
+        guard.close(approved=True)
+        emit("MOBILITY_COORDINATED_DRIVE_REMOVAL_OBSERVED")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Owner-operated exact workbook permission boundary")
-    parser.add_argument("mode", choices=("plan", "window", "close"))
+    parser.add_argument("mode", choices=("plan", "window", "close", "coordinated-grant", "coordinated-close"))
     parser.add_argument("--config", required=True)
     parser.add_argument("--expires-at", type=int)
+    parser.add_argument("--coordinator-approved", action="store_true")
     args = parser.parse_args()
     require(os.getuid() != 0 and not os.environ.get("GITHUB_ACTIONS"))
-    require((args.expires_at is not None) == (args.mode == "window"))
+    coordinated = args.mode in ("coordinated-grant", "coordinated-close")
+    require(args.coordinator_approved == coordinated)
+    require((args.expires_at is not None) == (args.mode in ("window", "coordinated-grant")))
+    if args.mode == "coordinated-grant":
+        require(sys.stdout.isatty())
     config = read_config(args.config)
     # Token via an approved local process pipe only, not argv, env, file or logs.
     require(not sys.stdin.isatty())
@@ -91,6 +110,11 @@ def main():
                              config["workbookSha256"], config["ownerEmail"],
                              lambda: int(time.time()))
     del token
+    if coordinated:
+        coordinated_step(guard, args.mode, args.expires_at,
+                         now=lambda: int(time.time()), approved=args.coordinator_approved,
+                         emit=lambda msg: print(msg, flush=True))
+        return
     if args.mode == "plan":
         guard.inspect()
         print("MOBILITY_OWNER_DRIVE_PLAN_OK")

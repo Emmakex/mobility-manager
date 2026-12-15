@@ -79,7 +79,11 @@ test("private HTTP surface denies anonymous and unauthorized access; owner/comme
    const ownerHome=await call("/app",admin);assert.equal(ownerHome.status,303);assert.equal(ownerHome.headers.location,"/app/dashboard");
    const users=await call("/app/users",admin);
    assert.equal(users.status,200);assert.equal(users.headers["cache-control"],"no-store");assert.match(users.body,/Directorio de usuarios/);assert.match(users.body,/Tu cuenta/);assert.match(users.body,/Estado configurado/);assert.match(users.body,/Deshabilitada/);assert.match(users.body,/no el estado de las cuentas o sesiones en Keycloak/);
-   for(const subject of [owner,commercial,reader,disabled])assert.ok(users.body.includes(subject));
+   const mainDirectory=users.body.split('<details class="notice membership-technical">')[0];
+   assert.match(mainDirectory,/Empleado 1/);
+   assert.doesNotMatch(mainDirectory,/Referencia de identidad|Cuenta configurada/);
+   assert.match(users.body,/Referencias técnicas de identidad/);
+   for(const subject of [owner,commercial,reader,disabled]){assert.ok(users.body.includes(subject));assert.ok(!mainDirectory.includes(subject));}
    assert.doesNotMatch(users.body,/fixture-token|Google Sheets/);
    assert.equal((await call("/app/users",admin,"POST",WEB_ORIGIN)).status,404);
    const denied=await call("/app/users");assert.equal(denied.status,401);assert.ok(!denied.body.includes(owner));

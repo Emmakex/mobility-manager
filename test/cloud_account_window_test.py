@@ -133,7 +133,13 @@ class StagedWindow(unittest.TestCase):
             if coordinated:
                 calls=trace.read_text().splitlines()
                 self.assertNotIn(b"Type DRIVE-AND-LOCAL-READY",output)
-                self.assertEqual(calls,["plan"] if abort else ["plan","plan","coordinated-grant","coordinated-close"])
+                self.assertEqual(calls,["plan"] if abort or queued_input else ["plan","plan","coordinated-grant","coordinated-close"])
+                if queued_input:
+                    self.assertNotEqual(rc,0)
+                    self.assertNotIn(opened_marker,output)
+                    self.assertIn(b"COORDINATED_OPERATOR_INPUT_ABORT",output)
+                    self.assertEqual(events,["grant","wait","disable-provider","disable-account","revoke"])
+                    return
                 if drive_failure=="grant":
                     self.assertNotEqual(rc,0)
                     self.assertNotIn(opened_marker,output)
@@ -200,4 +206,5 @@ class StagedWindow(unittest.TestCase):
     def test_coordinated_failed_drive_close_still_closes_cloud(self): self.exercise(False,coordinated=True,drive_failure="close")
     def test_coordinated_failed_cloud_enable_still_closes_drive(self): self.exercise(False,"stale-always",coordinated=True)
     def test_coordinated_failed_wait_never_grants_drive(self): self.exercise(True,coordinated=True)
+    def test_coordinated_queued_input_aborts_before_drive_grant(self): self.exercise(False,coordinated=True,queued_input=True)
 if __name__=="__main__":unittest.main()

@@ -5,7 +5,19 @@
 set -Eeuo pipefail
 set +x
 umask 077
-[[ "$#" == 2 && ( "$1" == plan || "$1" == close || "$1" == --authorize-live-cloud-window ) ]]
+coordinated=0
+drive_armed=0
+case "${1:-}" in
+  --authorize-coordinated-window|--close-coordinated-window)
+    [[ "$#" == 4 ]]
+    coordinated=1
+    DRIVE_CONFIG="$3"
+    DRIVE_ACCOUNT="$4"
+    [[ -f "$DRIVE_CONFIG" && ! -L "$DRIVE_CONFIG" && -n "$DRIVE_ACCOUNT" ]]
+    ;;
+  plan|close|--authorize-live-cloud-window) [[ "$#" == 2 ]];;
+  *) exit 2;;
+esac
 [[ "${MOBILITY_GOOGLE_PROJECT:-}" == kairoseth-mobility-manager ]]
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT=kairoseth-mobility-manager
@@ -65,6 +77,30 @@ close_window(){
   bash "$ROOT/cloud-sts-window.sh" close "$IDENTITY" || return 1
   echo CLOUD_ACCOUNT_WINDOW_CLOSED
 }
+drive_step(){
+  timeout 75s gcloud auth print-access-token --account="$DRIVE_ACCOUNT" |
+    timeout 75s python3 -B "$ROOT/owner_drive_window.py" "$@" --config "$DRIVE_CONFIG"
+}
+close_drive(){
+  if drive_step coordinated-close --coordinator-approved; then
+    return 0
+  fi
+  echo COORDINATED_DRIVE_MANUAL_CLOSE_REQUIRED >&2
+  return 1
+}
+close_all(){
+  local ok=1 drive_pid=""
+  # Initiate the exact Drive revoke independently of the Cloud close.
+  if [[ "$drive_armed" == 1 ]]; then
+    close_drive &
+    drive_pid=$!
+  fi
+  close_window || ok=0
+  if [[ -n "$drive_pid" ]]; then
+    wait "$drive_pid" || ok=0
+  fi
+  [[ "$ok" == 1 ]]
+}
 cleanup(){
   local rc=$?
   trap - EXIT INT TERM HUP
@@ -73,7 +109,7 @@ cleanup(){
     wait "$WAIT_PID" 2>/dev/null || true
   fi
   if [[ "$armed" == 1 ]]; then
-    if ! close_window; then
+    if ! close_all; then
       echo CLOUD_ACCOUNT_MANUAL_CLOSE_REQUIRED >&2
       rc=1
     fi
@@ -85,8 +121,9 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
-if [[ "$1" == close ]]; then
-  close_window
+if [[ "$1" == close || "$1" == --close-coordinated-window ]]; then
+  drive_armed="$coordinated"
+  close_all
   exit
 fi
 [[ -f "$IDENTITY" && ! -L "$IDENTITY" ]]
@@ -111,8 +148,17 @@ if [[ "$1" == plan ]]; then
 fi
 [[ -t 0 && -t 1 ]]
 # Re-confirm this scope at execution time; not a substitute for reviewed evidence.
-read -r -p "Type LIVE-CLOUD-STAGED to confirm the bounded grant and fresh access review: " consent
-[[ "$consent" == LIVE-CLOUD-STAGED ]]
+if [[ "$coordinated" == 1 ]]; then
+  # Read-only exact owner/workbook and closed baseline before any grant.
+  drive_step plan
+  echo "Confirm one real operation, prepared OVH owner session, exclusive editing custody,"
+  echo "temporary exact-workbook Drive writer permission and bounded IAM grant."
+  read -r -p "Type LIVE-CLOUD-AND-DRIVE-STAGED: " consent
+  [[ "$consent" == LIVE-CLOUD-AND-DRIVE-STAGED ]]
+else
+  read -r -p "Type LIVE-CLOUD-STAGED to confirm the bounded grant and fresh access review: " consent
+  [[ "$consent" == LIVE-CLOUD-STAGED ]]
+fi
 # Re-read baseline after confirmation, and start a fresh fixed cutoff.
 bash "$ROOT/google-writer-wif-verify.sh" "$IDENTITY" --verify-jwks
 read_policy
@@ -145,8 +191,29 @@ echo ACCOUNT_PROPAGATION_WAIT_COMPLETED
 echo ACCOUNT_DISABLED_BASELINE_RECHECKED
 # A distinct owner checkpoint after propagation, while both identities are disabled.
 # This is an attestation, not provider proof of the Drive permission or owner session.
-read -r -t 30 -p "Type DRIVE-AND-LOCAL-READY after verifying expiry and exclusive custody: " readiness
-[[ "$readiness" == DRIVE-AND-LOCAL-READY ]]
+if [[ "$coordinated" == 1 ]]; then
+  # No timed operator input after propagation. Both cloud identities are disabled.
+  # The exact Drive permission is independently read back before enabling either.
+  if read -r -t 0 _; then
+    echo COORDINATED_OPERATOR_INPUT_ABORT >&2
+    exit 1
+  fi
+  DRIVE_EXPIRY="$(( $(date +%s) + 840 ))"
+  if (( DRIVE_EXPIRY > CUTOFF )); then DRIVE_EXPIRY="$CUTOFF"; fi
+  drive_step plan
+  [[ "$(date +%s)" -lt "$(( CUTOFF - MIN_OPEN_REMAINING ))" ]]
+  drive_armed=1
+  drive_step coordinated-grant --coordinator-approved --expires-at "$DRIVE_EXPIRY"
+  [[ "$(( DRIVE_EXPIRY - $(date +%s) ))" -ge 390 ]]
+  echo COORDINATED_DRIVE_EXPIRY_EPOCH="$DRIVE_EXPIRY"
+  if read -r -t 0 _; then
+    echo COORDINATED_OPERATOR_INPUT_ABORT >&2
+    exit 1
+  fi
+else
+  read -r -t 30 -p "Type DRIVE-AND-LOCAL-READY after verifying expiry and exclusive custody: " readiness
+  [[ "$readiness" == DRIVE-AND-LOCAL-READY ]]
+fi
 read_policy
 python3 "$ROOT/cloud_account_policy.py" verify "$IDENTITY" "$NUMBER" "$WORK/current.json" "$UTC"
 verify_account_disabled
@@ -214,12 +281,15 @@ OPEN_EPOCH="$(date +%s)"
 MAX_REMAINING="$(( CUTOFF - JWT_MARGIN - OPEN_EPOCH ))"
 if (( REMAINING > MAX_REMAINING )); then REMAINING="$MAX_REMAINING"; fi
 [[ "$REMAINING" -ge "$(( MIN_HANDOFF_SECONDS + 2 ))" && "$REMAINING" -le "$WINDOW_SECONDS" ]]
-echo LIVE_CLOUD_WINDOW_OPEN
 echo "ACCOUNT_OPERATOR_WINDOW_REMAINING_SECONDS=$REMAINING"
 echo "Only use the separately reviewed live local controller while this terminal is waiting. Any input closes the cloud window."
 # Operator handoff is timing evidence only, not a signed cloud authorization.
 # Generate a fresh command only after provider readback; never extend the window.
 DEADLINE_EPOCH="$(( OPEN_EPOCH + REMAINING - 2 ))"
+if [[ "$coordinated" == 1 ]]; then
+  [[ "$DRIVE_EXPIRY" -ge "$(( DEADLINE_EPOCH + 30 ))" ]]
+fi
+echo LIVE_CLOUD_WINDOW_OPEN
 echo "ACCOUNT_WINDOW_OPEN_EPOCH=$OPEN_EPOCH"
 echo "ACCOUNT_WINDOW_DEADLINE_EPOCH=$DEADLINE_EPOCH"
 echo "LIVE_CLOUD_HANDOFF=$NUMBER $OPEN_EPOCH $DEADLINE_EPOCH"
@@ -244,9 +314,10 @@ echo "ACCOUNT_OPERATOR_WAIT_ELAPSED_SECONDS=$(( SECONDS - WAIT_STARTED ))"
 # Close explicitly on normal completion, rather than relying solely on EXIT.
 # Keep the emergency trap armed until this closure attempt finishes.
 echo CLOUD_ACCOUNT_NORMAL_CLOSE_STARTED
-if close_window; then
+if close_all; then
   armed=0
   echo CLOUD_ACCOUNT_NORMAL_CLOSE_VERIFIED
+  if [[ "$coordinated" == 1 ]]; then echo COORDINATED_CLOUD_DRIVE_CLOSE_OBSERVED; fi
 else
   armed=0
   echo CLOUD_ACCOUNT_MANUAL_CLOSE_REQUIRED >&2

@@ -21,7 +21,8 @@ if pathlib.Path(sys.argv[0]).name=="sleep":
     assert a==["480"] and s["accountDisabled"] and s["provider"]["disabled"] and len(s["policy"]["bindings"])==1
     save("wait")
     sys.exit(1 if os.environ.get("MOCK_ABORT_WAIT")=="1" else 0)
-if a[:2]==["projects","describe"]: print("123456789")
+if a[:2]==["auth","print-access-token"]: print("synthetic_fixture_token")
+elif a[:2]==["projects","describe"]: print("123456789")
 elif a[:3]==["iam","service-accounts","get-iam-policy"]: emit(s["policy"])
 elif a[:3]==["iam","service-accounts","set-iam-policy"]:
     s["policy"]=json.loads(pathlib.Path(a[4]).read_text())
@@ -50,13 +51,33 @@ elif a[:4]==["iam","workload-identity-pools","providers","update-oidc"]:
     save("disable-provider" if s["provider"]["disabled"] else "enable-provider")
 else: sys.exit("UNEXPECTED_MOCK_COMMAND")
 '''
+DRIVE_MOCK = '''import json,os,pathlib,sys
+trace=pathlib.Path(os.environ["DRIVE_TRACE"])
+mode=sys.argv[1]
+assert sys.stdin.read().strip()=="synthetic_fixture_token"
+with trace.open("a") as out: out.write(mode+"\\n")
+if mode=="plan":
+    print("MOBILITY_OWNER_DRIVE_PLAN_OK")
+elif mode=="coordinated-grant":
+    s=json.loads(pathlib.Path(os.environ["MOCK_STATE"]).read_text())
+    assert s["accountDisabled"] and s["provider"]["disabled"] and s["events"][-1]=="wait"
+    assert "--coordinator-approved" in sys.argv and "--expires-at" in sys.argv
+    if os.environ.get("DRIVE_FAILURE")=="grant": sys.exit(1)
+    print("MOBILITY_COORDINATED_DRIVE_GRANT_VERIFIED")
+elif mode=="coordinated-close":
+    assert "--coordinator-approved" in sys.argv
+    if os.environ.get("DRIVE_FAILURE")=="close": sys.exit(1)
+    print("MOBILITY_COORDINATED_DRIVE_REMOVAL_OBSERVED")
+else: sys.exit(2)
+'''
 class StagedWindow(unittest.TestCase):
-    def exercise(self,abort,readback="normal",queued_input=False,live=False,ready=True):
+    def exercise(self,abort,readback="normal",queued_input=False,live=False,ready=True,coordinated=False,drive_failure=""):
+        live=live or coordinated
         with tempfile.TemporaryDirectory() as td:
             root=pathlib.Path(td)
             scripts=root/"scripts"; scripts.mkdir()
             script_name="cloud-live-client-window.sh" if live else "cloud-account-window.sh"
-            consent=b"LIVE-CLOUD-STAGED" if live else b"ACCOUNT-ONLY-STAGED"
+            consent=b"LIVE-CLOUD-AND-DRIVE-STAGED" if coordinated else b"LIVE-CLOUD-STAGED" if live else b"ACCOUNT-ONLY-STAGED"
             opened_marker=b"LIVE_CLOUD_WINDOW_OPEN" if live else b"CLOUD_ACCOUNT_WINDOW_OPEN"
             for name in (script_name,"cloud_account_policy.py","cloud_sts_condition.py"):
                 shutil.copyfile(ROOT/"scripts"/name,scripts/name)
@@ -71,8 +92,14 @@ class StagedWindow(unittest.TestCase):
             for name in ("gcloud","sleep"):
                 p=bin_dir/name;p.write_text(MOCK);p.chmod(0o755)
             env=dict(os.environ,HOME=td,PATH=str(bin_dir)+":"+os.environ["PATH"],MOCK_STATE=str(state),MOCK_ABORT_WAIT="1" if abort else "0",MOCK_READBACK=readback,MOBILITY_GOOGLE_PROJECT="kairoseth-mobility-manager")
+            trace=root/"drive-trace"
+            config=root/"drive.json"; config.write_text("{}")
+            (scripts/"owner_drive_window.py").write_text(DRIVE_MOCK)
+            env.update(DRIVE_TRACE=str(trace),DRIVE_FAILURE=drive_failure)
+            mode="--authorize-coordinated-window" if coordinated else "--authorize-live-cloud-window" if live else "--authorize-staged-account-only"
+            args=[str(config),"owner@example.test"] if coordinated else []
             master,slave=pty.openpty()
-            proc=subprocess.Popen(["bash",str(scripts/script_name),"--authorize-live-cloud-window" if live else "--authorize-staged-account-only",str(identity)],env=env,stdin=slave,stdout=slave,stderr=slave)
+            proc=subprocess.Popen(["bash",str(scripts/script_name),mode,str(identity),*args],env=env,stdin=slave,stdout=slave,stderr=slave)
             os.close(slave)
             output=b""; confirmed=False; closed=False; readiness_sent=False
             try:
@@ -87,7 +114,7 @@ class StagedWindow(unittest.TestCase):
                         output+=chunk
                         if not confirmed and b"Type "+consent in output:
                             os.write(master,consent+b"\n"+(b"\n" if queued_input else b""));confirmed=True
-                        if live and not readiness_sent and b"Type DRIVE-AND-LOCAL-READY" in output:
+                        if live and not coordinated and not readiness_sent and b"Type DRIVE-AND-LOCAL-READY" in output:
                             os.write(master,b"DRIVE-AND-LOCAL-READY\n" if ready else b"ABORT\n");readiness_sent=True
                         if not closed and opened_marker in output:
                             if not queued_input: os.write(master,b"\n")
@@ -103,6 +130,27 @@ class StagedWindow(unittest.TestCase):
             self.assertTrue(result["provider"]["disabled"])
             self.assertEqual(result["policy"]["bindings"],[])
             events=result["events"]
+            if coordinated:
+                calls=trace.read_text().splitlines()
+                self.assertNotIn(b"Type DRIVE-AND-LOCAL-READY",output)
+                self.assertEqual(calls,["plan"] if abort or queued_input else ["plan","plan","coordinated-grant","coordinated-close"])
+                if queued_input:
+                    self.assertNotEqual(rc,0)
+                    self.assertNotIn(opened_marker,output)
+                    self.assertIn(b"COORDINATED_OPERATOR_INPUT_ABORT",output)
+                    self.assertEqual(events,["grant","wait","disable-provider","disable-account","revoke"])
+                    return
+                if drive_failure=="grant":
+                    self.assertNotEqual(rc,0)
+                    self.assertNotIn(opened_marker,output)
+                    self.assertEqual(events,["grant","wait","disable-provider","disable-account","revoke"])
+                    return
+                if drive_failure=="close":
+                    self.assertNotEqual(rc,0)
+                    self.assertIn(b"COORDINATED_DRIVE_MANUAL_CLOSE_REQUIRED",output)
+                    self.assertIn(b"CLOUD_ACCOUNT_WINDOW_CLOSED",output)
+                    self.assertNotIn(b"COORDINATED_CLOUD_DRIVE_CLOSE_OBSERVED",output)
+                    return
             if abort or (live and not ready):
                 self.assertNotEqual(rc,0)
                 self.assertEqual(events,["grant","wait","disable-provider","disable-account","revoke"])
@@ -153,4 +201,10 @@ class StagedWindow(unittest.TestCase):
     def test_live_window_rejected_readiness_never_activates(self): self.exercise(False,live=True,ready=False)
     def test_live_window_failed_wait_closes(self): self.exercise(True,live=True)
     def test_live_window_unconfirmed_account_never_opens_provider(self): self.exercise(False,"stale-always",live=True)
+    def test_coordinated_window_needs_no_timed_readiness_input(self): self.exercise(False,coordinated=True)
+    def test_coordinated_failed_grant_closes_cloud_and_drive(self): self.exercise(False,coordinated=True,drive_failure="grant")
+    def test_coordinated_failed_drive_close_still_closes_cloud(self): self.exercise(False,coordinated=True,drive_failure="close")
+    def test_coordinated_failed_cloud_enable_still_closes_drive(self): self.exercise(False,"stale-always",coordinated=True)
+    def test_coordinated_failed_wait_never_grants_drive(self): self.exercise(True,coordinated=True)
+    def test_coordinated_queued_input_aborts_before_drive_grant(self): self.exercise(False,coordinated=True,queued_input=True)
 if __name__=="__main__":unittest.main()

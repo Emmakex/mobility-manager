@@ -194,6 +194,10 @@ echo ACCOUNT_DISABLED_BASELINE_RECHECKED
 if [[ "$coordinated" == 1 ]]; then
   # No timed operator input after propagation. Both cloud identities are disabled.
   # The exact Drive permission is independently read back before enabling either.
+  if read -r -t 0 _; then
+    echo COORDINATED_OPERATOR_INPUT_ABORT >&2
+    exit 1
+  fi
   DRIVE_EXPIRY="$(( $(date +%s) + 840 ))"
   if (( DRIVE_EXPIRY > CUTOFF )); then DRIVE_EXPIRY="$CUTOFF"; fi
   drive_step plan
@@ -202,6 +206,10 @@ if [[ "$coordinated" == 1 ]]; then
   drive_step coordinated-grant --coordinator-approved --expires-at "$DRIVE_EXPIRY"
   [[ "$(( DRIVE_EXPIRY - $(date +%s) ))" -ge 390 ]]
   echo COORDINATED_DRIVE_EXPIRY_EPOCH="$DRIVE_EXPIRY"
+  if read -r -t 0 _; then
+    echo COORDINATED_OPERATOR_INPUT_ABORT >&2
+    exit 1
+  fi
 else
   read -r -t 30 -p "Type DRIVE-AND-LOCAL-READY after verifying expiry and exclusive custody: " readiness
   [[ "$readiness" == DRIVE-AND-LOCAL-READY ]]

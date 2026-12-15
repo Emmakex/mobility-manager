@@ -187,6 +187,39 @@ class OwnerWindow(unittest.TestCase):
         self.assertEqual(api.calls, [])
 
 
+class CoordinatedDriveStep(unittest.TestCase):
+    def test_exact_grant_and_independent_close(self):
+        from owner_drive_window import coordinated_step
+        api, guard = Boundary().setup_guard()
+        emitted = []
+        coordinated_step(guard, "coordinated-grant", NOW+600,
+                         now=lambda: NOW, approved=True, emit=emitted.append)
+        self.assertEqual(api.calls, ["create"])
+        coordinated_step(guard, "coordinated-close", None,
+                         now=lambda: NOW, approved=True, emit=emitted.append)
+        self.assertEqual(api.calls, ["create", "delete"])
+        self.assertEqual(emitted, ["MOBILITY_COORDINATED_DRIVE_GRANT_VERIFIED",
+                                  "MOBILITY_COORDINATED_DRIVE_REMOVAL_OBSERVED"])
+
+    def test_missing_approval_and_invalid_expiry_do_not_mutate(self):
+        from owner_drive_window import coordinated_step
+        for approval, expiry in ((False, NOW+600), (True, NOW+389), (True, NOW+901)):
+            api, guard = Boundary().setup_guard()
+            with self.assertRaises(ValueError):
+                coordinated_step(guard, "coordinated-grant", expiry,
+                                 now=lambda: NOW, approved=approval, emit=lambda x: self.fail(x))
+            self.assertEqual(api.calls, [])
+
+    def test_ambiguous_grant_never_announces_ready(self):
+        from owner_drive_window import coordinated_step
+        api, guard = Boundary().setup_guard()
+        api.failure = "timeout"
+        with self.assertRaises(RuntimeError):
+            coordinated_step(guard, "coordinated-grant", NOW+600,
+                             now=lambda: NOW, approved=True, emit=lambda x: self.fail(x))
+        self.assertEqual(api.calls, ["create", "delete"])
+
+
 class QuotaProject(unittest.TestCase):
     def test_fixed_project_header_on_every_method(self):
         from drive_writer_permission import DriveAPI
